@@ -7,8 +7,10 @@
 
    Bei jeder Änderung an den Dateien VERSION erhöhen
    (immer dieselbe Nummer wie APP_VERSION in app.js). */
-const VERSION = 'fightclub-v14';
+const VERSION = 'fightclub-v15';
 const PREFIX = 'fightclub-';
+// Buchseiten (Bilder) bleiben über Updates hinweg gespeichert – sie ändern sich nicht.
+const PAGES = 'fightclub-seiten-1';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'js/icons.js', 'js/data.js', 'js/sync.js', 'js/xlsx.js', 'js/scanner.js', 'js/fooddb.js', 'js/food.js', 'js/recipes.js',
@@ -49,7 +51,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== VERSION).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== VERSION && k !== PAGES).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -65,6 +67,16 @@ async function fromCache(req) {
   }
   const res = await fetch(req);
   if (res.ok && res.type === 'basic') cache.put(req, stored(res.clone())).catch(() => {});
+  return res;
+}
+
+/** Buchseiten: einmal geladen, dauerhaft aus dem eigenen Speicher */
+async function fromPages(req) {
+  const cache = await caches.open(PAGES);
+  const hit = await cache.match(req, { ignoreSearch: true });
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) cache.put(req, res.clone()).catch(() => {});
   return res;
 }
 
@@ -94,6 +106,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(SCOPE_PATH)) return;
   if (req.cache === 'no-store') return;   // ausdrücklich „frisch vom Server“ (Verbindungstest)
+  if (url.pathname.startsWith(SCOPE_PATH + 'wissen/seiten/')) { e.respondWith(fromPages(req)); return; }
   e.respondWith(fromCache(req));
   if (url.pathname === SCOPE_PATH + 'config.js') e.waitUntil(refreshConfig());
 });

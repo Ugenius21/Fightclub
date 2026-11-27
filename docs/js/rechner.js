@@ -698,7 +698,9 @@ const Rechner = (() => {
     }));
     return best;
   }
-  const goalFromText = (f) => (/diat|abnehm|defizit|fettabbau|definition|cut/.test(f) ? 'diet' : /aufbau|zunehm|masse|bulk|uberschuss/.test(f) ? 'bulk' : null);
+  const goalFromText = (f) => (/diat|abnehm|defizit|fettabbau|definition|\bcut/.test(f) ? 'diet' : /aufbau|zunehm|masse|bulk|uberschuss/.test(f) ? 'bulk' : /halten|erhalt/.test(f) ? 'maintain' : null);
+  let ownQuestion = '';   // bei Folgefragen: die neue Frage selbst (ihr Ziel hat Vorrang)
+  const goalOf = (q) => goalFromText(fold(ownQuestion)) || goalFromText(fold(q));
   const need = (what) => (what === 'weight' ? ['weight', 'Gewicht eintragen'] : ['body', 'Körperdaten eintragen']);
 
   function askWarmup(q) {
@@ -759,7 +761,7 @@ const Rechner = (() => {
   }
 
   function askProtein(q) {
-    const p = plan(goalFromText(fold(q)));
+    const p = plan(goalOf(q));
     const scale = `Start bei 1,6 g/kg, für jeden zutreffenden Faktor eine Stufe weiter: 1,6 → 2,0 → 2,2 → 2,4 → 2,8 → 3,2 g/kg. Faktoren: Alter ab 30, Körperfett bis 12 %, Kaloriendefizit, geringe Proteinqualität (z. B. vegan), intensives Ausdauertraining ${src(E, 30)}.`;
     const meals = `- Pro Mahlzeit etwa 40–45 g hochwertiges Protein (3–4 g Leucin) ${src(E, 29)}, verteilt auf 3–4 eiweißreiche Mahlzeiten ${src(E, 71)}\n- An Tagen mit intensivem Ausdauertraining: 5–10 g extra pro Stunde ${src(E, 30)}`;
     if (!p.kg) return { md: `${scale}\n${meals}\n\nTrag dein Gewicht ein, dann rechne ich deinen Bedarf aus.`, goto: need('weight') };
@@ -799,7 +801,7 @@ const Rechner = (() => {
   }
 
   function askKcal(q) {
-    const p = plan(goalFromText(fold(q)));
+    const p = plan(goalOf(q));
     if (!p.kg) return { md: `So ermittelst du deinen Verbrauch nach der Ernährungspedia: 1–2 Wochen lang unter gleichen Bedingungen wiegen und tracken. Bleibt das Gewicht gleich, ist deine Ø Zufuhr dein Verbrauch; bei Zunahme ziehst du kg pro Woche × 1000 ab, bei Abnahme addierst du es ${src(E, 13)}.\nTrag dein Gewicht ein, dann rechne ich mit deinen Daten.`, goto: need('weight') };
     const m = maintText(p);
     if (!m) return { md: `Für eine Rechnung brauche ich entweder 2 Wochen Gewicht und Tagebuch (dann nach der Methode der Ernährungspedia ${src(E, 13)}) oder deine Körperdaten (Geschlecht, Geburtsjahr, Größe) für einen Startwert.`, goto: need('body') };
@@ -807,7 +809,7 @@ const Rechner = (() => {
   }
 
   function askMacros(q) {
-    const p = plan(goalFromText(fold(q)));
+    const p = plan(goalOf(q));
     const table = `Richtwerte pro kg Körpergewicht ${src(E, 25)}:\n- Aufbau: Protein 1,6–2,2 g, Fett 0,7–1,2 g\n- Diät: Protein 2,0–3,2 g, Fett 0,5–0,7 g\n- Kohlenhydrate: die restlichen Kalorien · Ballaststoffe 10–20 g je 1000 kcal · Alkohol 0 g`;
     if (!p.kg) return { md: `${table}\n\nTrag dein Gewicht ein, dann rechne ich deine Makros aus.`, goto: need('weight') };
     if (!p.kcal) return { md: `${table}\n\nFür dich: Protein **${fmtNum(p.protein.g, 0)} g**, Fett **${fmtNum(p.fat.g, 0)} g**. Für die Kohlenhydrate brauche ich deinen Verbrauch – dafür fehlen noch Körperdaten.`, goto: need('body') };
@@ -815,7 +817,7 @@ const Rechner = (() => {
   }
 
   function askRate(q) {
-    const p = plan(goalFromText(fold(q)));
+    const p = plan(goalOf(q));
     const tableDiet = `Diät – höchstens pro Woche ${src(E, 17)}: KFA 20–30 %: 1,2–1,5 % · 15–20 %: 1,0–1,2 % · 10–15 %: 0,7–1,0 % · 5–10 %: 0,5–0,7 % des Körpergewichts.`;
     const tableBulk = `Aufbau – pro Monat ${src(E, 15)}: Anfänger 1–1,5 % · Fortgeschrittene 0,5–1 % · Profis 0,5 % des Körpergewichts.`;
     let own = '';
@@ -921,13 +923,25 @@ const Rechner = (() => {
     [/wochenschnitt|gewichtsverlauf|mein gewicht|nehme ich (ab|zu)|wiegen|waage/, askWeight],
   ];
 
-  /** Rechen-Antwort zu einer Frage oder null: { md, goto?: [ziel, text] } */
-  function ask(q) {
-    const f = fold(q);
+  /** Rechen-Antwort zu einer Frage oder null: { md, goto?: [ziel, text] }.
+      prev: vorige Frage – für Folgefragen wie „Und im Aufbau?“ */
+  function ask(q, prev) {
+    const run = (text) => {
+      const f = fold(text);
+      for (const [rx, fn] of INTENTS) if (rx.test(f)) { const r = fn(text); if (r) return r; }
+      return null;
+    };
     try {
-      for (const [rx, fn] of INTENTS) if (rx.test(f)) { const r = fn(q); if (r) return r; }
-    } catch (e) { /* Rechner-Fehler: dann nur die Bücher */ }
-    return null;
+      ownQuestion = '';
+      const r = run(q);
+      if (r || !prev) return r;
+      ownQuestion = q;
+      return run(`${q} ${prev}`);
+    } catch (e) {
+      return null;   // Rechner-Fehler: dann nur die Bücher
+    } finally {
+      ownQuestion = '';
+    }
   }
 
   function suggestions() {

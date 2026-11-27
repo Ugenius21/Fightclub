@@ -143,7 +143,7 @@ body {
 }
 /* Nur bei offener iPhone-Tastatur folgt das Gerüst dem sichtbaren Bereich. */
 body.kb-open { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100%); }
-body.kb-open .tabbar, body.kb-open:not(.chat-mode) #footHolder { display: none; }
+body.kb-open .tabbar, body.kb-open #footHolder { display: none; }
 /* Das feste Gerüst nimmt keine Wischgesten an – sonst federt in Safari die ganze Seite nach.
    Der Browser weiß das ohne JavaScript und kann im Inhalt deshalb sofort scrollen. */
 .topbar, .tabbar, #footHolder, #timerHolder, .sheet-backdrop, .scanner { touch-action: none; }
@@ -908,14 +908,24 @@ body.chat-mode .topbar { border-bottom-color: var(--accent); }
 .chat-bar { background: var(--surface); border-top: 1px solid var(--line); padding: 8px 10px 8px; }
 .chat-hint { font-size: 13px; color: var(--ink-2); padding: 2px 6px 8px; line-height: 1.35; }
 .chat-hint[hidden] { display: none; }
-.chat-form { display: flex; align-items: flex-end; gap: 8px; max-width: 640px; margin: 0 auto; }
-.chat-form textarea {
-  flex: 1; min-width: 0; min-height: 44px; max-height: 132px; resize: none; display: block;
-  padding: 11px 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface-2);
-  font: 400 16px/1.35 var(--sans); color: var(--ink); outline: none; -webkit-appearance: none; appearance: none; caret-color: var(--accent);
+.chat-form { display: flex; align-items: center; gap: 8px; max-width: 640px; margin: 0 auto; }
+/* „Deine Frage …“ sieht aus wie ein Eingabefeld und öffnet die Eingabeseite (Feld über der Tastatur) */
+.chat-field {
+  flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; text-align: left;
+  padding: 10px 16px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface-2);
+  font: 400 16px/1.3 var(--sans); color: var(--ink);
 }
-.chat-form textarea:focus { border-color: var(--accent); background: var(--surface); }
-.chat-form textarea::placeholder { color: var(--faint); }
+.chat-field span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-field span.ph { color: var(--faint); }
+.chat-field.pressed { background: var(--press); }
+.ask-in { min-height: 96px; resize: none; font: 400 17px/1.4 var(--sans); }
+.ask-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-top: 10px; }
+.ask-actions .btn { margin: 0; }
+.ask-mic.on { background: var(--red); border-color: var(--red); color: #fff; }
+.ask-hint { min-height: 18px; margin: 8px 2px 0; }
+.ask-last { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-2); }
+.ask-last .res-title { margin: 0 0 4px; }
+.ask-last p { font-size: 14px; color: var(--ink-2); line-height: 1.4; }
 .chat-mic, .chat-send {
   flex: none; width: 44px; height: 44px; border-radius: 50%; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
@@ -930,6 +940,20 @@ body.chat-mode .topbar { border-bottom-color: var(--accent); }
 @keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(194, 65, 45, .18); } }
 
 .page-title { font: 600 17px/1.3 var(--sans); margin: 2px 2px 10px; }
+/* Buchseite als Bild – so wie im PDF. Vergrößert: in beide Richtungen verschiebbar. */
+.page-view { border-radius: 8px; border: 1px solid var(--line); background: #fff; overflow: hidden; box-shadow: 0 1px 3px var(--shadow); }
+.page-frame { position: relative; aspect-ratio: 1057.5 / 1687.5; width: 100%; }
+.page-img { display: block; width: 100%; height: auto; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.page-view.zoom { overflow: auto; -webkit-overflow-scrolling: touch; max-height: calc(var(--vv-h, 100vh) - 230px); touch-action: pan-x pan-y; }
+.page-view.zoom .page-frame { width: 230%; }
+.page-load { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; color: #677787; font-size: 14px; }
+.spin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #d8dee5; border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.page-tools { display: grid; grid-template-columns: 1fr auto auto 1fr; gap: 8px; align-items: center; margin: 10px 0 4px; }
+.page-tools .btn { margin: 0; }
+.page-tools:not(:has(#pgText)) { grid-template-columns: 1fr auto 1fr; }
+.page-chapter { margin: 4px 0 8px; }
+.page-sheet .page-text { margin-top: 6px; }
+.book-row .btn { width: auto; margin: 0; }
 .page-text { white-space: pre-wrap; font-size: 15px; line-height: 1.55; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 10px; -webkit-user-select: text; user-select: text; }
 .choice-list { display: grid; gap: 8px; }
 .choice {

@@ -26,7 +26,8 @@ const modelName = (id) => (AI_MODELS.find((m) => m[0] === id) || [id, id])[1];
 const loadJSON = (k, fallback) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? fallback : v; } catch (e) { return fallback; } };
 const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 
-let aiCfg = { key: '', model: 'claude-opus-5-5', speak: 'voice', ...loadJSON(AI_KEY, {}) };
+// voice: gewählte Stimme (voiceURI) oder 'auto' (beste männliche deutsche Stimme) · rate: Sprechtempo
+let aiCfg = { key: '', model: 'claude-opus-5-5', speak: 'voice', voice: 'auto', rate: 0.96, ...loadJSON(AI_KEY, {}) };
 const saveAi = () => saveJSON(AI_KEY, aiCfg);
 
 // Eigene Kennungen: Diese Datei wird vor app.js ausgeführt (dort steht uid)
@@ -94,16 +95,41 @@ function mdHtml(text) {
   return html;
 }
 
-/** Klartext zum Vorlesen (ohne Markdown und Quellen) */
+/** Klartext ohne Markdown und Quellen (z. B. als Vorschau) */
 function plainText(text) {
   return String(text || '')
     .replace(CITE_RE, '')
     .replace(/[*_`#>|]/g, '')
     .replace(/^\s*[-•]\s+/gm, '')
-    .replace(/\bkcal\b/g, 'Kilokalorien').replace(/\bKH\b/g, 'Kohlenhydrate').replace(/(\d)\s*g\b/g, '$1 Gramm')
-    .replace(/(\d)\s*kg\b/g, '$1 Kilo').replace(/(\d)\s*l\b/g, '$1 Liter').replace(/(\d)\s*ml\b/g, '$1 Milliliter')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/* Text fürs Vorlesen: Abkürzungen und Zeichen ausschreiben, Aufzählungen zu ganzen Sätzen
+   machen – so liest die Stimme flüssig, ohne an jedem „z. B.“ oder „·“ zu stocken. */
+const SPEAK_RULES = [
+  [/\bz\.\s?B\./g, 'zum Beispiel'], [/\bd\.\s?h\./g, 'das heißt'], [/\bu\.\s?a\./g, 'unter anderem'], [/\bbzw\./g, 'beziehungsweise'],
+  [/\bca\./g, 'circa'], [/\binkl\./g, 'inklusive'], [/\bggf\./g, 'gegebenenfalls'], [/\bevtl\./g, 'eventuell'], [/\busw\./g, 'und so weiter'],
+  [/\betc\./g, 'et cetera'], [/\bvgl\./g, 'vergleiche'], [/\bDr\./g, 'Doktor'], [/\bNr\./g, 'Nummer'], [/\bmind\./g, 'mindestens'], [/\bmax\./g, 'maximal'],
+  [/\bS\.\s?(\d)/g, 'Seite $1'], [/\bWdh\.?/g, 'Wiederholungen'], [/\bJ\.(?=\s)/g, 'Jahre'], [/\bmin\.(?=\s)/g, 'Minuten'],
+  [/\bKFA\b/g, 'Körperfettanteil'], [/\be1RM\b/g, 'geschätztes One-Rep-Max'], [/\b1\s?RM\b/g, 'One-Rep-Max'], [/\bRIR\b/g, 'R I R'], [/\bRPE\b/g, 'R P E'],
+  [/\bMEV\b/g, 'M E V'], [/\bMAV\b/g, 'M A V'], [/\bMRV\b/g, 'M R V'], [/\bMV\b/g, 'M V'], [/\bKH\b/g, 'Kohlenhydrate'], [/\bIE\b/g, 'internationale Einheiten'],
+  [/\bEPA\b/g, 'E P A'], [/\bDHA\b/g, 'D H A'], [/\bOK\/UK\b/g, 'Oberkörper und Unterkörper'],
+  [/(\d)\s?g\/kg\b/g, '$1 Gramm pro Kilo Körpergewicht'], [/(\d)\s?mg\/kg\b/g, '$1 Milligramm pro Kilo'], [/kg\/Woche/g, 'Kilo pro Woche'], [/kg\/Monat/g, 'Kilo pro Monat'],
+  [/h\/Woche/g, 'Stunden pro Woche'], [/g\/Tag\b/g, 'Gramm am Tag'],
+  [/(\d)\s?kcal\b/g, '$1 Kilokalorien'], [/\bkcal\b/g, 'Kilokalorien'], [/(\d)\s?kg\b/g, '$1 Kilo'], [/(\d)\s?ml\b/g, '$1 Milliliter'], [/(\d)\s?l\b/g, '$1 Liter'],
+  [/(\d)\s?mg\b/g, '$1 Milligramm'], [/(\d)\s?g\b/g, '$1 Gramm'], [/(\d)\s?h\b/g, '$1 Stunden'], [/(\d)\s?cm\b/g, '$1 Zentimeter'], [/(\d)\s?%/g, '$1 Prozent'],
+  [/(\d)\s?[–-]\s?(\d)/g, '$1 bis $2'], [/(\d)\+/g, '$1 und mehr'], [/−\s?(\d)/g, 'minus $1'], [/(^|\s)\+\s?(\d)/g, '$1plus $2'],
+  [/\s?×\s?/g, ' mal '], [/\s?÷\s?/g, ' geteilt durch '], [/\s?=\s?/g, ' gleich '], [/≈\s?/g, 'etwa '], [/Ø\s?/g, 'im Schnitt '],
+  [/\s?→\s?/g, ', dann '], [/\s?·\s?/g, ', '], [/\s[–—]\s/g, ', '], [/[„“”"]/g, ''],
+];
+function speechText(text) {
+  const lines = String(text || '').replace(CITE_RE, '').split('\n').map((l) => l
+    .replace(/^\s*#{1,6}\s+/, '').replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').replace(/[*_`>|]/g, '').trim()).filter(Boolean);
+  // Jede Zeile (Aufzählungspunkt, Überschrift) endet als Satz – kurze, natürliche Pause
+  let t = lines.map((l) => (/[.!?:;,]$/.test(l) ? l : l + '.')).join(' ');
+  for (const [rx, to] of SPEAK_RULES) t = t.replace(rx, to);
+  return t.replace(/\s+([.,;:!?])/g, '$1').replace(/([.,;:])(?=[^\s\d])/g, '$1 ').replace(/\s{2,}/g, ' ').trim();
 }
 
 function botHtml(m) {
@@ -159,15 +185,15 @@ function viewRatgeber() {
   const v = $('#view');
   v.innerHTML = `<div class="chat" id="chatList">${chat.ui.length ? chat.ui.map(msgHtml).join('') : introHtml()}</div>`;
 
-  // Eingabezeile nur einmal anlegen – Text und Fokus bleiben beim Neuzeichnen erhalten
+  // Leiste unten nur einmal anlegen (bleibt beim Neuzeichnen stehen)
   if (!$('#chatForm')) {
     $('#footHolder').innerHTML = `<div class="chat-bar">
       <div class="chat-hint" id="chatHint" hidden></div>
-      <form class="chat-form" id="chatForm" action="#">
+      <div class="chat-form" id="chatForm">
         <button type="button" class="chat-mic" id="chatMic" aria-label="Frage sprechen">${ico('mic')}</button>
-        <textarea id="chatIn" rows="1" placeholder="Deine Frage …" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" aria-label="Frage"></textarea>
-        <button type="submit" class="chat-send" id="chatSend" aria-label="Senden">${ico('send')}</button>
-      </form>
+        <button type="button" class="chat-field" id="chatField" aria-label="Frage eintippen"><span id="chatFieldText"></span></button>
+        <button type="button" class="chat-send" id="chatSend" aria-label="Senden">${ico('send')}</button>
+      </div>
     </div>`;
     bindChatBar();
   }
@@ -243,15 +269,27 @@ function addMsg(m) {
   toBottom(true);
 }
 
-/* ---------------- Eingabezeile ---------------- */
+/* ---------------- Eingabe ----------------
+   Auf dem iPhone deckt die Tastatur das untere Bildschirmdrittel ab – ein Textfeld in der
+   unteren Leiste wäre beim Tippen verdeckt. Getippt wird deshalb wie überall in der App auf
+   einer oben verankerten Eingabeseite: Das Feld steht über der Tastatur, das Eingetippte ist
+   immer zu sehen. Unten bleiben Mikrofon, „Deine Frage …“ und Senden/Stopp. */
+
+let chatDraft = '';   // angefangene Frage (bleibt beim Schließen der Eingabeseite erhalten)
 
 function paintBar() {
   const send = $('#chatSend');
-  if (!send) return;
-  send.innerHTML = ico(chatState.busy ? 'stop' : 'send');
-  send.setAttribute('aria-label', chatState.busy ? 'Antwort stoppen' : 'Senden');
-  send.classList.toggle('stop', chatState.busy);
-  $('#chatMic').classList.toggle('on', Speech.active());
+  if (send) {
+    send.innerHTML = ico(chatState.busy ? 'stop' : 'send');
+    send.setAttribute('aria-label', chatState.busy ? 'Antwort stoppen' : chatDraft.trim() ? 'Senden' : 'Frage eintippen');
+    send.classList.toggle('stop', chatState.busy);
+    const ft = $('#chatFieldText');
+    ft.textContent = chatDraft.trim() || 'Deine Frage …';
+    ft.classList.toggle('ph', !chatDraft.trim());
+  }
+  $$('#chatMic, #askMic').forEach((b) => b.classList.toggle('on', Speech.active()));
+  const ask = $('#askSend');
+  if (ask) ask.disabled = chatState.busy;
 }
 
 function hint(text, ms = 0) {
@@ -262,71 +300,106 @@ function hint(text, ms = 0) {
   h.hidden = !text;
   if (text && ms) hint.t = setTimeout(() => { h.hidden = true; }, ms);
 }
-
-function autoGrow() {
-  const t = $('#chatIn');
-  if (!t) return;
-  t.style.height = 'auto';
-  t.style.height = Math.min(t.scrollHeight, 132) + 'px';
+function askHint(text, ms = 0) {
+  const h = $('#askHint');
+  if (!h) return;
+  clearTimeout(askHint.t);
+  h.textContent = text || '';
+  if (text && ms) askHint.t = setTimeout(() => { h.textContent = ''; }, ms);
 }
 
 function bindChatBar() {
-  const input = $('#chatIn');
-  input.addEventListener('input', autoGrow);
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
-  });
-  const submit = () => {
+  $('#chatField').onclick = () => composeSheet();
+  $('#chatSend').onclick = () => {
     if (chatState.busy) { stopAnswer(); return; }
-    const q = input.value.trim();
-    if (!q) { input.focus(); return; }
-    input.value = '';
-    autoGrow();
+    const q = chatDraft.trim();
+    if (!q) { composeSheet(); return; }
+    chatDraft = '';
     Voice.unlock();
     send(q);
   };
-  $('#chatForm').onsubmit = (e) => { e.preventDefault(); submit(); };
   $('#chatMic').onclick = () => {
     Voice.unlock();
     Voice.stop();
     if (Speech.active()) { Speech.stop(); return; }
-    listen();
+    listen('bar');
   };
 }
 
-/** Spracheingabe: Gesprochenes erscheint im Feld und wird am Ende gesendet. */
-function listen() {
-  const input = $('#chatIn');
-  const before = input.value.trim();
-  if (!Speech.supported) {
-    hint('Sprich deine Frage mit der Diktier-Taste (Mikrofon) unten auf der Tastatur.', 6000);
+/** Eingabeseite: Feld oben, darunter Sprechen/Fragen und zur Orientierung die letzte Antwort */
+function composeSheet() {
+  const last = [...chat.ui].reverse().find((m) => m.role === 'bot' && !m.streaming && !m.error && (m.text || m.mode === 'local'));
+  const lastText = last ? plainText(last.mode === 'local' ? localSpeech(last) : last.text).slice(0, 320) : '';
+  openSheet(`${sheetHead('Frage an den Ratgeber', 'chat')}
+    <textarea id="askIn" class="field ask-in" rows="2" placeholder="Deine Frage …" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" aria-label="Frage">${esc(chatDraft)}</textarea>
+    <div class="ask-actions">
+      <button type="button" class="btn ask-mic" id="askMic">${ico('mic')}Sprechen</button>
+      <button type="button" class="btn primary" id="askSend">${ico('send')}Fragen</button>
+    </div>
+    <p class="hint small ask-hint" id="askHint"></p>
+    ${lastText ? `<div class="ask-last"><span class="res-title">Letzte Antwort</span><p>${esc(lastText)}${lastText.length >= 320 ? ' …' : ''}</p></div>` : ''}`, (root) => {
+    const input = $('#askIn', root);
+    const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, Math.max(96, Math.round(window.innerHeight * 0.26))) + 'px'; };
+    const submit = () => {
+      const q = input.value.trim();
+      if (!q) { input.focus(); return; }
+      if (chatState.busy) { askHint('Einen Moment – die letzte Antwort ist noch nicht fertig.', 4000); return; }
+      chatDraft = '';
+      Voice.unlock();
+      closeSheet();
+      send(q);
+    };
+    input.addEventListener('input', () => { chatDraft = input.value; grow(); paintBar(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
+    $('#askSend', root).onclick = submit;
+    $('#askMic', root).onclick = () => {
+      Voice.unlock();
+      Voice.stop();
+      if (Speech.active()) { Speech.stop(); return; }
+      listen('sheet');
+    };
+    paintBar();
+    grow();
     input.focus();
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* egal */ }
+  }, { full: true, cls: 'ask-sheet', onClose: () => { if (Speech.active()) Speech.stop(); setTimeout(paintBar, 0); } });
+}
+
+/** Spracheingabe: Gesprochenes erscheint im Feld (Leiste oder Eingabeseite) und wird am Ende gesendet. */
+function listen(where) {
+  const inSheet = where === 'sheet' && !!$('#askIn');
+  const input = inSheet ? $('#askIn') : null;
+  const before = (inSheet ? input.value : chatDraft).trim();
+  const say = inSheet ? askHint : hint;
+  const show = (txt) => {
+    const full = (before ? before + ' ' : '') + txt;
+    if (inSheet) { input.value = full; input.dispatchEvent(new Event('input')); } else { chatDraft = full; paintBar(); }
+  };
+  if (!Speech.supported) {
+    if (!inSheet) composeSheet();
+    askHint('Tippe zum Sprechen auf das Mikrofon der Tastatur (Diktieren).', 8000);
     return;
   }
   Speech.start({
-    onStart: () => { paintBar(); hint('Ich höre zu … Tippe nochmal aufs Mikrofon, wenn du fertig bist.'); },
-    onText: (txt) => { input.value = (before ? before + ' ' : '') + txt; autoGrow(); },
+    onStart: () => { paintBar(); say('Ich höre zu … Tippe nochmal aufs Mikrofon, wenn du fertig bist.'); },
+    onText: show,
     onEnd: (txt, err) => {
       paintBar();
       if (err) {
-        input.value = before;
-        autoGrow();
-        if (err === 'no-speech') hint('Nichts gehört – tippe aufs Mikrofon und sprich deine Frage.', 4000);
-        else if (err === 'not-allowed' || err === 'service-not-allowed') {
-          hint('Spracherkennung nicht erlaubt. Nutze die Diktier-Taste der Tastatur – oder erlaube Mikrofon und Spracherkennung in den iPhone-Einstellungen.', 8000);
-          input.focus();
-        } else if (err !== 'aborted') {
-          hint('Spracheingabe gerade nicht möglich – nutze die Diktier-Taste der Tastatur.', 6000);
-          input.focus();
-        } else hint('');
+        if (inSheet) { input.value = before; input.dispatchEvent(new Event('input')); } else { chatDraft = before; paintBar(); }
+        if (err === 'no-speech') say('Nichts gehört – tippe aufs Mikrofon und sprich deine Frage.', 4000);
+        else if (err === 'not-allowed' || err === 'service-not-allowed') say('Spracherkennung nicht erlaubt. Nutze das Mikrofon der Tastatur (Diktieren) – oder erlaube Mikrofon und Spracherkennung in den iPhone-Einstellungen.', 8000);
+        else if (err !== 'aborted') say('Spracheingabe gerade nicht möglich – nutze das Mikrofon der Tastatur (Diktieren).', 6000);
+        else say('');
         return;
       }
-      hint('');
-      const q = (before ? before + ' ' : '') + txt;
+      say('');
+      const q = ((before ? before + ' ' : '') + txt).trim();
       if (txt.trim() && !chatState.busy) {
-        input.value = '';
-        autoGrow();
-        send(q.trim(), { voice: true });
+        chatDraft = '';
+        if (inSheet) closeSheet();
+        send(q, { voice: true });
+        paintBar();
       }
     },
   });
@@ -340,6 +413,7 @@ async function send(question, opts = {}) {
   const q = String(question || '').trim();
   if (!q || chatState.busy) return;
   hint('');
+  const prevUser = [...chat.ui].reverse().find((m) => m.role === 'user');
   addMsg({ id: rid(), role: 'user', text: q, voice: !!opts.voice, t: Date.now() });
   const bot = { id: rid(), role: 'bot', text: '', streaming: true, status: '', q, t: Date.now() };
   chatState.busy = true;
@@ -353,7 +427,7 @@ async function send(question, opts = {}) {
   const useAi = !!aiCfg.key && navigator.onLine !== false;
   try {
     if (useAi) await askClaude(q, bot);
-    else Object.assign(bot, localAnswer(q, { offline: !!aiCfg.key }));
+    else Object.assign(bot, localAnswer(q, { offline: !!aiCfg.key, prev: prevUser && prevUser.text }));
   } catch (err) {
     bot.error = err.message || String(err);
   }
@@ -396,16 +470,25 @@ function excerpt(chunk, q, max = 420) {
   return out.length > max ? out.slice(0, max).replace(/\s+\S*$/, '') + ' …' : out;
 }
 
+/** Folgefrage wie „Und im Aufbau?“ – das Thema kommt aus der vorigen Frage */
+const FOLLOW_UP = /^\s*(und|aber|also|was ist mit|wie ist es mit|wie sieht es (mit|bei|im|in|aus)|was wenn|gilt das auch)\b/i;
+
 function localAnswer(q, opts = {}) {
-  const calc = Rechner.ask(q);
-  const hits = Wissen.ready() ? Wissen.search(q, 6) : [];
+  const follow = opts.prev && FOLLOW_UP.test(q) ? opts.prev : null;
+  const query = follow ? `${q} ${follow}` : q;
+  const calc = Rechner.ask(q, follow);
+  const ready = Wissen.ready();
+  const facts = ready ? Wissen.facts(query, calc ? 2 : 3) : [];
+  const hits = ready ? Wissen.search(query, 6) : [];
   const top = hits.length ? hits[0].score : 0;
-  const chosen = hits.filter((h, i) => i < (calc ? 2 : 3) && h.score >= Math.max(1.2, top * 0.45));
+  const n = calc || facts.length ? 2 : 3;
+  const chosen = hits.filter((h, i) => i < n && h.score >= Math.max(1.2, top * 0.45));
   return {
     mode: 'local',
     calc: calc || null,
-    hits: chosen.map((h) => ({ id: h.chunk.id, ex: excerpt(h.chunk, q) })),
-    locked: !Wissen.ready(),
+    facts: facts.map((f) => f.fact.text.replace(/\n/g, ' ')),
+    hits: chosen.map((h) => ({ id: h.chunk.id, ex: Wissen.sentences(h.chunk, query) || excerpt(h.chunk, query) })),
+    locked: !ready,
     offline: !!opts.offline,
     text: '',
   };
@@ -415,11 +498,13 @@ function localHtml(m) {
   let html = '';
   if (m.offline) html += '<p class="hint small">Keine Internetverbindung – die Antwort kommt direkt aus deinen Büchern.</p>';
   if (m.calc) html += `<div class="calc-box">${mdHtml(m.calc.md)}${m.calc.goto ? `<button class="btn small" data-goto="${esc(m.calc.goto[0])}">${esc(m.calc.goto[1])}</button>` : ''}</div>`;
+  const facts = m.facts || [];
+  if (facts.length) html += `<p class="lead">${m.calc ? 'Dazu aus deinen Büchern:' : 'Aus deinen Büchern:'}</p>${mdHtml(facts.map((f) => '- ' + f).join('\n'))}`;
   const hits = (m.hits || []).map((h) => ({ ...h, c: Wissen.chunk(h.id) })).filter((h) => h.c);
   if (hits.length) {
-    html += `<p class="lead">${m.calc ? 'Mehr dazu in deinen Büchern:' : 'Das steht in deinen Büchern dazu:'}</p>`;
+    html += `<p class="lead">${m.calc || facts.length ? 'Nachlesen:' : 'Das steht in deinen Büchern dazu:'}</p>`;
     html += hits.map((h) => `<blockquote>${h.c.t ? `<b>${esc(h.c.t)}</b><br>` : ''}${esc(h.ex)}<br>${citeHtml(Wissen.book(h.c.b).title, String(h.c.p))}</blockquote>`).join('');
-  } else if (!m.calc) {
+  } else if (!m.calc && !facts.length) {
     html += m.locked
       ? '<p>Deine Bücher sind auf diesem Gerät noch nicht freigeschaltet – deshalb kann ich dort nicht nachsehen.</p><button class="btn small" data-open-books>' + ico('lock') + 'Bücher freischalten</button>'
       : '<p>Dazu habe ich in deinen Büchern nichts Passendes gefunden. Versuch es mit anderen Worten – z. B. einem Fachbegriff wie „Kaloriendefizit“, „Satzpause“ oder „Proteinbedarf“.</p>';
@@ -428,10 +513,12 @@ function localHtml(m) {
   return html;
 }
 
+/** Vorlesen ohne KI: Rechnung und Kernaussagen (sauberer Text) – sonst der beste Buchauszug */
 function localSpeech(m) {
   const parts = [];
   if (m.calc) parts.push(m.calc.md);
-  (m.hits || []).forEach((h) => parts.push(h.ex));
+  (m.facts || []).forEach((f) => parts.push(f));
+  if (!parts.length && m.hits && m.hits[0]) parts.push(m.hits[0].ex);
   return parts.join('\n');
 }
 
@@ -673,41 +760,70 @@ const Speech = (() => {
 const Voice = (() => {
   const synth = window.speechSynthesis;
   let current = null;
-  let voice = null;
-  const pick = () => {
-    if (!synth) return null;
-    const list = synth.getVoices().filter((v) => /^de(-|_|$)/i.test(v.lang));
-    return list.find((v) => /premium|enhanced|anna|helena|markus|petra/i.test(v.name)) || list.find((v) => v.localService) || list[0] || null;
+  // Bekannte deutsche Stimmen (Apple, Microsoft, Google). Spielerei-Stimmen bleiben außen vor.
+  const MALE = /\b(yannick|markus|martin|viktor|stefan|conrad|killian|florian|jonas|ralf|hans|klaus|bernd|christoph|kasper|lukas|reiner)\b/i;
+  const FEMALE = /\b(anna|helena|petra|marlene|vicki|steffi|katja|hedda|amala|elke|gisela|klarissa|louisa|maja|tanja|seraphina|ingrid|sandra|google deutsch)\b/i;
+  const NOVELTY = /\b(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph)\b/i;
+  const quality = (v) => { const s2 = `${v.voiceURI} ${v.name}`; return /premium/i.test(s2) ? 3 : /enhanced|erweitert|natural|neural|online/i.test(s2) ? 2 : 1; };
+  const gender = (v) => (MALE.test(v.name) ? 'm' : FEMALE.test(v.name) ? 'f' : '');
+  const list = () => (synth ? synth.getVoices().filter((v) => /^de([-_]|$)/i.test(v.lang) && !NOVELTY.test(v.name)) : []);
+  /** Beste Stimme: männlich vor unbekannt vor weiblich, dann Premium > Erweitert > Standard, Gerätestimme, Deutschland */
+  const score = (v) => (gender(v) === 'm' ? 1000 : gender(v) === 'f' ? 0 : 400) + quality(v) * 100 + (v.localService ? 20 : 0) + (/^de[-_]DE/i.test(v.lang) ? 10 : 0);
+  const best = () => list().sort((a, b) => score(b) - score(a))[0] || null;
+  const chosen = () => {
+    if (aiCfg.voice && aiCfg.voice !== 'auto') {
+      const v = list().find((x) => x.voiceURI === aiCfg.voice || x.name === aiCfg.voice);
+      if (v) return v;
+    }
+    return best();
   };
-  if (synth && synth.addEventListener) synth.addEventListener('voiceschanged', () => { voice = pick(); });
+  const label = (v) => {
+    const tags = [gender(v) === 'm' ? 'männlich' : gender(v) === 'f' ? 'weiblich' : '', ['', 'Standard', 'Erweitert', 'Premium'][quality(v)], /AT/i.test(v.lang) ? 'Österreich' : /CH/i.test(v.lang) ? 'Schweiz' : '', v.localService === false ? 'online' : ''];
+    return tags.filter(Boolean).join(' · ');
+  };
+  const listeners = [];
+  if (synth && synth.addEventListener) synth.addEventListener('voiceschanged', () => listeners.forEach((fn) => fn()));
+
   /** iOS spricht erst, nachdem einmal direkt beim Antippen gesprochen wurde */
   function unlock() {
     if (!synth || unlock.done) return;
     unlock.done = true;
     try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch (e) { /* egal */ }
   }
-  function speak(text, id) {
-    if (!synth) { toast('Vorlesen wird hier nicht unterstützt'); return; }
-    stop();
-    const plain = plainText(text);
-    if (!plain) return;
-    voice = voice || pick();
-    // In Sätze teilen – lange Texte bricht iOS sonst ab
-    const parts = plain.match(/[^.!?…]+[.!?…]*\s*/g) || [plain];
-    const queue = [];
+
+  /** In Abschnitte teilen: Gerätestimmen bekommen große Stücke (keine Pausen mitten im
+      Gedanken), Online-Stimmen kurze (Chrome bricht lange Texte dort nach ~15 s ab). */
+  function pieces(text, max) {
+    const sentences = text.split(/(?<=[.!?…])\s+(?=\S)/);
+    const out = [];
     let buf = '';
-    parts.forEach((p) => { if ((buf + p).length > 220 && buf) { queue.push(buf); buf = ''; } buf += p; });
-    if (buf.trim()) queue.push(buf);
-    current = id || 'x';
-    queue.forEach((chunk, i) => {
-      const u = new SpeechSynthesisUtterance(chunk.trim());
-      u.lang = 'de-DE';
-      if (voice) u.voice = voice;
-      u.rate = 1.02;
-      if (i === queue.length - 1) u.onend = () => { if (current === (id || 'x')) { current = null; paintSpeak(); } };
-      synth.speak(u);
-    });
-    paintSpeak();
+    sentences.forEach((x) => { if (buf && (buf + ' ' + x).length > max) { out.push(buf); buf = ''; } buf = buf ? buf + ' ' + x : x; });
+    if (buf.trim()) out.push(buf);
+    return out;
+  }
+
+  function speak(text, id, opts = {}) {
+    if (!synth) { toast('Vorlesen wird hier nicht unterstützt'); return; }
+    const plain = opts.raw ? String(text) : speechText(text);
+    if (!plain) return;
+    const v = opts.voice || chosen();
+    const parts = pieces(plain, v && v.localService === false ? 190 : 2500);
+    const key = id || 'x';
+    const go = () => {
+      current = key;
+      parts.forEach((chunk, i) => {
+        const u = new SpeechSynthesisUtterance(chunk);
+        u.lang = (v && v.lang) || 'de-DE';
+        if (v) u.voice = v;
+        u.rate = opts.rate || aiCfg.rate || 0.96;
+        u.pitch = 1;
+        if (i === parts.length - 1) u.onend = u.onerror = () => { if (current === key) { current = null; paintSpeak(); } };
+        synth.speak(u);
+      });
+      paintSpeak();
+    };
+    // Läuft noch etwas, kurz warten – sonst verschluckt iOS den Anfang
+    if (synth.speaking || synth.pending) { current = null; synth.cancel(); setTimeout(go, 90); } else go();
   }
   function stop() {
     if (!synth) return;
@@ -723,7 +839,11 @@ const Voice = (() => {
       b.setAttribute('aria-label', on ? 'Vorlesen stoppen' : 'Vorlesen');
     });
   }
-  return { speak, stop, unlock, speaking: () => current, supported: !!synth };
+  return {
+    speak, stop, unlock, speaking: () => current, supported: !!synth,
+    voices: () => list().sort((a, b) => score(b) - score(a)), chosen, best, label, gender, quality,
+    onVoices: (fn) => listeners.push(fn),
+  };
 })();
 
 /* =========================================================
@@ -743,30 +863,82 @@ document.addEventListener('click', (e) => {
   openCite(bk, Number(p));
 });
 
+/* ---------- Buchseite: so wie im Buch (Seitenbild), wahlweise als Text ---------- */
+const pageState = { zoom: false, text: false };
+
 function pageSheet(bookId, p) {
-  const c = Wissen.page(bookId, p);
+  if (!Wissen.ready()) { toast('Bücher nicht freigeschaltet'); return; }
   const b = Wissen.book(bookId);
-  if (!c) { toast(Wissen.ready() ? 'Seite nicht gefunden' : 'Bücher nicht freigeschaltet'); return; }
-  const prev = Wissen.page(bookId, p - 1);
-  const next = Wissen.page(bookId, p + 1);
+  const total = b.pages || 0;
+  if (p < 1 || (total && p > total)) return;
+  const c = Wissen.page(bookId, p);   // erkannter Text (fehlt bei Titel und Inhaltsverzeichnis)
   openSheet(`${sheetHead(`${esc(b.title)} · S. ${p}`, 'book')}
-    ${c.t ? `<h3 class="page-title">${esc(c.t)}</h3>` : ''}
-    <div class="page-text">${esc(c.x)}</div>
-    <p class="hint small">Text automatisch aus dem Buch erkannt – Abbildungen und Tabellen fehlen teilweise.</p>
-    <div class="btn-row">
-      <button class="btn small" id="pgPrev" ${prev ? '' : 'disabled'}>${ico('chevl')}S. ${p - 1}</button>
-      <button class="btn small" id="pgNext" ${next ? '' : 'disabled'}>S. ${p + 1}${ico('chevr')}</button>
-    </div>`, () => {
-    if (prev) $('#pgPrev').onclick = () => pageSheet(bookId, p - 1);
-    if (next) $('#pgNext').onclick = () => pageSheet(bookId, p + 1);
-  }, { full: true });
+    <div class="page-view ${pageState.zoom ? 'zoom' : ''}" id="pgView">
+      <div class="page-frame" id="pgFrame"><div class="page-load"><span class="spin"></span>Seite wird geladen …</div></div>
+    </div>
+    <div class="page-tools">
+      <button class="btn small" id="pgPrev" ${p > 1 ? '' : 'disabled'} aria-label="Vorherige Seite">${ico('chevl')}${p > 1 ? p - 1 : ''}</button>
+      <button class="ibtn ${pageState.zoom ? 'on' : ''}" id="pgZoom" aria-label="${pageState.zoom ? 'Verkleinern' : 'Vergrößern'}">${ico(pageState.zoom ? 'minus' : 'plus')}</button>
+      ${c ? `<button class="ibtn ${pageState.text ? 'on' : ''}" id="pgText" aria-label="Als Text anzeigen">${ico('note')}</button>` : ''}
+      <button class="btn small" id="pgNext" ${!total || p < total ? '' : 'disabled'} aria-label="Nächste Seite">${!total || p < total ? p + 1 : ''}${ico('chevr')}</button>
+    </div>
+    ${c && c.t ? `<p class="hint small center page-chapter">${esc(c.t)}</p>` : ''}
+    <div class="page-text" id="pgTextBox" ${pageState.text && c ? '' : 'hidden'}>${c ? esc(c.x) : ''}</div>`, (root) => {
+    const view = $('#pgView', root);
+    const frame = $('#pgFrame', root);
+    const go = (to) => { if (to >= 1 && (!total || to <= total)) pageSheet(bookId, to); };
+    Wissen.pageImage(bookId, p).then((url) => {
+      if (!frame.isConnected) return;
+      frame.innerHTML = `<img class="page-img" id="pgImg" src="${url}" alt="${esc(b.title)}, Seite ${p}">`;
+      $('#pgImg', root).onclick = () => setZoom(!pageState.zoom);
+      if (!total || p < total) Wissen.pageImage(bookId, p + 1).catch(() => {});   // nächste Seite schon vorbereiten
+    }).catch(() => {
+      if (!frame.isConnected) return;
+      frame.innerHTML = `<div class="page-load">${navigator.onLine === false ? 'Ohne Internet ist dieses Seitenbild noch nicht auf dem Gerät. Unter „Deine Bücher“ lassen sich alle Seiten für unterwegs speichern.' : 'Das Seitenbild konnte nicht geladen werden.'}</div>`;
+      const box = $('#pgTextBox', root);
+      if (box && c) box.hidden = false;
+    });
+    const setZoom = (on) => {
+      pageState.zoom = on;
+      view.classList.toggle('zoom', on);
+      const z = $('#pgZoom', root);
+      z.classList.toggle('on', on);
+      z.innerHTML = ico(on ? 'minus' : 'plus');
+      z.setAttribute('aria-label', on ? 'Verkleinern' : 'Vergrößern');
+    };
+    $('#pgZoom', root).onclick = () => setZoom(!pageState.zoom);
+    if ($('#pgText', root)) $('#pgText', root).onclick = () => {
+      pageState.text = !pageState.text;
+      $('#pgText', root).classList.toggle('on', pageState.text);
+      $('#pgTextBox', root).hidden = !pageState.text;
+    };
+    $('#pgPrev', root).onclick = () => go(p - 1);
+    $('#pgNext', root).onclick = () => go(p + 1);
+    // Blättern durch Wischen (nicht im vergrößerten Modus – dort wird verschoben)
+    let x0 = null, y0 = null;
+    view.addEventListener('touchstart', (e) => { if (pageState.zoom || e.touches.length !== 1) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    view.addEventListener('touchend', (e) => {
+      if (x0 == null) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - x0, dy = t.clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 60 && Math.abs(dy) < 50) go(dx < 0 ? p + 1 : p - 1);
+    }, { passive: true });
+  }, { full: true, cls: 'page-sheet' });
 }
+
+const PAGES_MB = 31;   // alle Seitenbilder zusammen (ca.)
+let pageDownload = null;
 
 function booksSheet() {
   const ok = Wissen.ready();
   openSheet(`${sheetHead('Deine Bücher', 'book')}
-    ${ok ? `<div class="panel">${Wissen.books().map((b) => `<div class="row-item flat">${ico('check')}<div class="grow"><div class="t">${esc(b.title)}</div><div class="s">${b.pages} Seiten</div></div></div>`).join('')}</div>
-      <p class="hint">Freigeschaltet – auch auf deinen anderen Geräten, sobald sie synchronisiert sind.</p>
+    ${ok ? `<div class="panel">${Wissen.books().map((b) => `<div class="row-item flat book-row">${ico('book')}<div class="grow"><div class="t">${esc(b.title)}</div><div class="s">${b.pages} Seiten</div></div><button class="btn small" data-read="${b.id}">Lesen</button></div>`).join('')}</div>
+      <p class="hint">Freigeschaltet – auch auf deinen anderen Geräten, sobald sie synchronisiert sind. Mit „Lesen“ blätterst du durchs Buch, so wie es im PDF aussieht.</p>
+      <span class="label">Für unterwegs</span>
+      <p class="hint" id="pgStore">Seitenbilder auf diesem Gerät: …</p>
+      <button class="btn" id="pgSave">${ico('download')}Alle Seiten offline speichern (ca. ${PAGES_MB} MB)</button>
+      <div class="gap"></div>
       <button class="btn danger" id="bkLock">${ico('lock')}Auf diesem Gerät sperren</button>`
     : `<p>Deine Bücher liegen verschlüsselt in der App, damit sie im öffentlichen GitHub-Repo nicht lesbar sind. Gib einmal den Freischalt-Code ein – danach stehen sie auf diesem Gerät (und über die Synchronisierung auf deinen anderen) bereit, auch offline.</p>
       <form id="bkForm">
@@ -774,13 +946,36 @@ function booksSheet() {
         <input class="field code-field" id="bkCode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done">
         <p class="hint small" id="bkMsg"></p>
         <button class="btn primary" type="submit" id="bkGo">${ico('key')}Freischalten</button>
-      </form>`}`, () => {
-    if ($('#bkLock')) $('#bkLock').onclick = () => {
+      </form>`}`, (root) => {
+    $$('[data-read]', root).forEach((btn) => btn.onclick = () => pageSheet(btn.dataset.read, 1));
+    const store = $('#pgStore', root);
+    const showStored = () => Wissen.pagesStored().then((n) => {
+      if (!store.isConnected || pageDownload) return;
+      const total = Wissen.pageTotal();
+      store.textContent = n >= total ? `Alle ${total} Seiten sind auf diesem Gerät – auch ohne Internet lesbar.` : `Seitenbilder auf diesem Gerät: ${n} von ${total}. Angesehene Seiten werden automatisch aufgehoben.`;
+      const save = $('#pgSave', root);
+      if (save) save.hidden = n >= total;
+    });
+    if (store) showStored();
+    if ($('#pgSave', root)) $('#pgSave', root).onclick = async () => {
+      const save = $('#pgSave', root);
+      if (pageDownload) { pageDownload.stop = true; return; }
+      pageDownload = { stop: false };
+      save.innerHTML = `${ico('stop')}Abbrechen`;
+      const res = await Wissen.downloadPages((d, t) => { if (store.isConnected) store.textContent = `Speichere Seiten … ${d} von ${t}`; }, () => pageDownload.stop);
+      const stopped = pageDownload.stop;
+      pageDownload = null;
+      if (save.isConnected) save.innerHTML = `${ico('download')}Alle Seiten offline speichern (ca. ${PAGES_MB} MB)`;
+      if (res.failed) toast(`${res.failed} Seiten konnten nicht geladen werden – später nochmal versuchen`);
+      else if (!stopped) toast('Alle Seiten offline gespeichert');
+      if (store.isConnected) showStored();
+    };
+    if ($('#bkLock', root)) $('#bkLock', root).onclick = () => {
       if (!confirm('Bücher auf diesem Gerät sperren? Du brauchst dann wieder den Code.')) return;
       Wissen.lock(); closeSheet(); render();
     };
-    if ($('#bkForm')) {
-      $('#bkForm').onsubmit = async (e) => {
+    if ($('#bkForm', root)) {
+      $('#bkForm', root).onsubmit = async (e) => {
         e.preventDefault();
         const code = $('#bkCode').value;
         $('#bkGo').disabled = true;
@@ -801,6 +996,42 @@ function booksSheet() {
   }, { full: true });
 }
 
+/* ---------- Stimme wählen ---------- */
+const RATES = [[0.88, 'Ruhig'], [0.96, 'Normal'], [1.06, 'Zügig']];
+const VOICE_SAMPLE = 'Hallo, ich bin dein Ratgeber. Frag mich alles zu Training und Ernährung – zum Beispiel, wie viel Wasser du am Tag trinken solltest.';
+
+function drawVoices() {
+  // Kann schon während des Ladens kommen (Gerät meldet seine Stimmen) – dann gibt es noch nichts zu zeichnen
+  const el = document.getElementById('voiceList');
+  if (!el) return;
+  const vs = Voice.voices();
+  const auto = Voice.best();
+  const hintEl = $('#voiceHint');
+  if (!vs.length) {
+    el.innerHTML = '<p class="hint">Auf diesem Gerät ist keine deutsche Stimme verfügbar.</p>';
+    if (hintEl) hintEl.textContent = '';
+    return;
+  }
+  el.innerHTML = [`<button type="button" class="choice ${aiCfg.voice === 'auto' || !vs.some((v) => v.voiceURI === aiCfg.voice) ? 'on' : ''}" data-voice="auto"><b>Automatisch</b><span>${auto ? `${esc(auto.name)} · ${esc(Voice.label(auto))}` : '–'}</span></button>`,
+    ...vs.map((v) => `<button type="button" class="choice ${aiCfg.voice === v.voiceURI ? 'on' : ''}" data-voice="${esc(v.voiceURI)}"><b>${esc(v.name)}</b><span>${esc(Voice.label(v)) || 'Stimme'}</span></button>`)].join('');
+  $$('[data-voice]', el).forEach((b) => b.onclick = () => {
+    aiCfg.voice = b.dataset.voice;
+    saveAi();
+    $$('[data-voice]', el).forEach((x) => x.classList.toggle('on', x === b));
+    Voice.unlock();
+    Voice.speak(VOICE_SAMPLE, 'probe');
+  });
+  const male = vs.filter((v) => Voice.gender(v) === 'm');
+  if (hintEl) {
+    hintEl.textContent = !male.length
+      ? 'Auf diesem Gerät ist noch keine männliche deutsche Stimme installiert. So bekommst du eine: iPhone-Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → eine männliche Stimme wie „Yannick“ oder „Markus“ laden (am besten „Premium“ oder „Erweitert“). Danach die App einmal neu öffnen.'
+      : Math.max(...male.map(Voice.quality)) < 2
+        ? 'Tipp für eine natürlichere Stimme: iPhone-Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → bei „Yannick“ oder „Markus“ die Version „Premium“ oder „Erweitert“ laden. Danach die App einmal neu öffnen.'
+        : '';
+  }
+}
+Voice.onVoices(drawVoices);
+
 function settingsSheet() {
   const books = Wissen.ready() || Wissen.unlocked();
   openSheet(`${sheetHead('Ratgeber', 'gear')}
@@ -820,6 +1051,12 @@ function settingsSheet() {
     <span class="label">Vorlesen</span>
     <div class="seg">${[['off', 'Aus'], ['voice', 'Bei Sprache'], ['always', 'Immer']].map(([k, l]) => `<button data-speakset="${k}" class="${aiCfg.speak === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <p class="hint small">„Bei Sprache“: Antworten auf gesprochene Fragen werden vorgelesen.</p>
+    <label class="lbl">Stimme</label>
+    <div class="choice-list" id="voiceList"></div>
+    <p class="hint small" id="voiceHint"></p>
+    <label class="lbl">Tempo</label>
+    <div class="seg">${RATES.map(([r, l]) => `<button data-rate="${r}" class="${Math.abs((aiCfg.rate || 0.96) - r) < 0.01 ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <button class="btn" id="voiceTest">${ico('speaker')}Probe hören</button>
 
     <span class="label">Bücher</span>
     <button class="value-btn" id="setBooks">${ico(books ? 'book' : 'lock')}<span>Deine Bücher</span><b class="${books ? '' : 'unset'}">${books ? 'aktiv' : 'freischalten'}</b></button>
@@ -857,6 +1094,14 @@ function settingsSheet() {
       } catch (err) { msg.textContent = err.message; }
     };
     $('#setBooks').onclick = booksSheet;
+    drawVoices();
+    $$('[data-rate]', root).forEach((b) => b.onclick = () => {
+      aiCfg.rate = Number(b.dataset.rate); saveAi();
+      $$('[data-rate]', root).forEach((x) => x.classList.toggle('on', x === b));
+      Voice.unlock();
+      Voice.speak(VOICE_SAMPLE, 'probe');
+    });
+    $('#voiceTest').onclick = () => { Voice.unlock(); if (Voice.speaking() === 'probe') Voice.stop(); else Voice.speak(VOICE_SAMPLE, 'probe'); };
     $('#setClear').onclick = () => {
       if (!confirm('Chatverlauf löschen?')) return;
       if (chatState.busy) stopAnswer();

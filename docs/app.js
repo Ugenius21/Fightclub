@@ -7,7 +7,7 @@
    ========================================================= */
 
 /** Wird im Profil angezeigt – so lässt sich prüfen, ob die neueste Version geladen ist. */
-const APP_VERSION = '14';
+const APP_VERSION = '15';
 
 const STORE_KEY = 'fightclub-data';
 const DRAFT_KEY = 'fightclub-draft';
@@ -264,7 +264,7 @@ function render(anim) {
   if (Keypad.isOpen() && Keypad.owner() !== c.view) Keypad.close();
   if (c.view !== 'workout') $('#timerHolder').innerHTML = '';
   // Die Fußzeile gehört dem Training (wird neu gezeichnet) bzw. dem Ratgeber –
-  // dessen Eingabezeile bleibt stehen, damit Text und Fokus erhalten bleiben.
+  // dessen Leiste bleibt beim Neuzeichnen stehen.
   const foot = $('#footHolder');
   if (!(c.view === 'ratgeber' && $('#chatForm', foot))) foot.innerHTML = '';
   if (c.view !== 'ratgeber') Ratgeber.stopVoice();
@@ -2125,7 +2125,6 @@ document.addEventListener('focusin', (e) => {
   const t = e.target;
   if (!t.matches || !t.matches(TEXT_INPUT)) return;
   clearTimeout(typingTimer);
-  if (t.closest('#footHolder')) { queueViewport(); return; }   // Chat-Eingabe: Gerüst folgt der Tastatur (syncViewport)
   document.body.classList.add('typing');
   const box = t.closest('.sheet-card, main');
   if (!box) return;
@@ -2155,11 +2154,7 @@ function syncViewport() {
   if (!vv) return;
   const root = document.documentElement.style;
   const keyboard = window.innerHeight - vv.height > 120;
-  // Im Ratgeber sitzt die Eingabezeile unten: Bei offener Tastatur rückt das ganze
-  // Gerüst in den sichtbaren Bereich darüber – Verlauf oben, Eingabe direkt über der Tastatur.
-  const a = document.activeElement;
-  const chatInput = !!(a && a.id === 'chatIn');
-  const shifted = keyboard && (vv.offsetTop > 1 || chatInput);
+  const shifted = keyboard && vv.offsetTop > 1;
   if (shifted) {
     root.setProperty('--vv-h', vv.height + 'px');
     root.setProperty('--vv-top', vv.offsetTop + 'px');
