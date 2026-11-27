@@ -23,8 +23,11 @@ const MEALS = [
 const mealInfo = (m) => MEALS.find((x) => x[0] === m) || MEALS[3];
 const foodState = { date: null, tab: 'diary', foodQuery: '' };
 const round1 = (x) => Math.round((Number(x) || 0) * 10) / 10;
-/** Kalorien aus Makros: Eiweiß und Kohlenhydrate 4 kcal/g, Fett 9 kcal/g. */
-const kcalFromMacros = (p, c, f) => Math.round((Number(p) || 0) * 4 + (Number(c) || 0) * 4 + (Number(f) || 0) * 9);
+/** Kalorien aus Makros mit der Energiedichte der Ernährungspedia (S. 19–21):
+    Eiweiß und Kohlenhydrate 4,1 kcal/g, Fett 9,3 kcal/g. */
+const KCAL_P = 4.1, KCAL_C = 4.1, KCAL_F = 9.3;
+const kcalFromMacros = (p, c, f) => Math.round((Number(p) || 0) * KCAL_P + (Number(c) || 0) * KCAL_C + (Number(f) || 0) * KCAL_F);
+const KCAL_HINT = '(Eiweiß & KH × 4,1, Fett × 9,3)';
 
 function defaultMeal() {
   const h = new Date().getHours();
@@ -326,8 +329,10 @@ function viewDiary(v) {
         ${macro('Fett', t.f, st.fatGoal, 'var(--orange)')}
       </div>
     </button>
+    ${Rechner.waterCardHtml(d)}
     ${meals}
     <button class="btn dashed" id="quickAdd">${ico('zap')}Schnell-Eintrag (Makros)</button>`;
+  Rechner.bindWater(v, d);
 
   $('#fsOpen').onclick = () => foodSearch(defaultMeal(), { focus: true });
   $('#dPrev').onclick = () => { foodState.date = addDays(d, -1); render(); };
@@ -367,11 +372,12 @@ function viewFoodStats(v) {
   const tracked = Object.keys(days).filter((d) => d > addDays(today, -14) && d <= today && days[d].kcal > 0);
   const avg = (k) => (tracked.length ? tracked.reduce((a, d) => a + days[d][k], 0) / tracked.length : 0);
   const aK = avg('kcal'), aP = avg('p'), aC = avg('c'), aF = avg('f');
-  const energy = aP * 4 + aC * 4 + aF * 9 || 1;
+  const energy = aP * KCAL_P + aC * KCAL_C + aF * KCAL_F || 1;
   const pct = (x) => Math.round((x / energy) * 100);
   const list = Object.keys(days).sort().reverse().slice(0, 45);
 
   v.innerHTML = `
+    ${Rechner.balanceHtml()}
     <span class="label">Letzte 14 Tage</span>
     <div class="panel" id="fChart"></div>
     <div class="stats">
@@ -382,13 +388,14 @@ function viewFoodStats(v) {
     </div>
     ${tracked.length ? `<div class="panel">
       <div class="hint" style="margin-bottom:8px">Ø Verteilung der Kalorien</div>
-      <div class="split"><i style="width:${pct(aP * 4)}%;background:var(--blue)"></i><i style="width:${pct(aC * 4)}%;background:var(--yellow)"></i><i style="width:${pct(aF * 9)}%;background:var(--orange)"></i></div>
-      <div class="legend small"><span><i class="dot" style="background:var(--blue)"></i>Eiweiß ${pct(aP * 4)} %</span><span><i class="dot" style="background:var(--yellow)"></i>Kohlenh. ${pct(aC * 4)} %</span><span><i class="dot" style="background:var(--orange)"></i>Fett ${pct(aF * 9)} %</span></div>
+      <div class="split"><i style="width:${pct(aP * KCAL_P)}%;background:var(--blue)"></i><i style="width:${pct(aC * KCAL_C)}%;background:var(--yellow)"></i><i style="width:${pct(aF * KCAL_F)}%;background:var(--orange)"></i></div>
+      <div class="legend small"><span><i class="dot" style="background:var(--blue)"></i>Eiweiß ${pct(aP * KCAL_P)} %</span><span><i class="dot" style="background:var(--yellow)"></i>Kohlenh. ${pct(aC * KCAL_C)} %</span><span><i class="dot" style="background:var(--orange)"></i>Fett ${pct(aF * KCAL_F)} %</span></div>
     </div>` : ''}
     ${list.length ? `<span class="label">Tage</span>
       ${list.map((d) => `<button class="row-item" data-day="${d}"><div class="grow"><div class="t">${fmtDateLong(d)}</div><div class="s">${macroLine(days[d])}</div></div><b>${fmtNum(days[d].kcal, 0)}</b><span class="chev">${ico('chevr')}</span></button>`).join('')}` : ''}`;
 
   barChart($('#fChart'), bars, st.kcalGoal, 'kcal');
+  Rechner.bindBalance(v);
   $$('[data-day]', v).forEach((b) => b.onclick = () => { foodState.date = b.dataset.day; foodState.tab = 'diary'; render(true); scrollTop(); });
 }
 
@@ -679,7 +686,7 @@ function quickEntry(meal, entry) {
   const tmp = entry ? { p: entry.p || null, c: entry.c || null, f: entry.f || null, meal: entryMeal(entry) } : { p: null, c: null, f: null, meal };
   // Alte Einträge ohne Makros behalten ihre Kalorien, bis Makros eingetragen werden.
   const kcal = () => (tmp.p || tmp.c || tmp.f ? kcalFromMacros(tmp.p, tmp.c, tmp.f) : (entry && entry.kcal) || 0);
-  const preview = () => `= <b>${fmtNum(kcal(), 0)} kcal</b> <span class="hint small">(Eiweiß & KH × 4, Fett × 9)</span>`;
+  const preview = () => `= <b>${fmtNum(kcal(), 0)} kcal</b> <span class="hint small">${KCAL_HINT}</span>`;
   const mk = (key, label, unit, step) => ({ key, label, unit, decimals: 0, int: true, step, get: () => tmp[key], set: (x) => { tmp[key] = x == null ? null : Math.round(x); } });
   Keypad.open({
     owner: 'food',
@@ -788,20 +795,39 @@ function customFoodValues(f, meal, editing) {
   });
 }
 
-/** Tagesziele: Makros eintragen – das Kalorienziel wird daraus berechnet. */
-function goalsSheet() {
+/** Tagesziele: Makros eintragen – das Kalorienziel wird daraus berechnet.
+    opts.suggest: gleich mit den nach der Ernährungspedia berechneten Werten füllen. */
+function goalsSheet(opts) {
   const st = data.settings;
   const tmp = { p: st.proteinGoal || null, c: st.carbsGoal || null, f: st.fatGoal || null };
+  const sug = Rechner.goalSuggestion();
+  if (sug && opts && opts.suggest === true) Object.assign(tmp, { p: sug.p, c: sug.c, f: sug.f });
   const kcal = () => kcalFromMacros(tmp.p, tmp.c, tmp.f);
-  const preview = () => `Kalorienziel = <b>${fmtNum(kcal(), 0)} kcal</b> <span class="hint small">(Eiweiß & KH × 4, Fett × 9)</span>`;
+  const preview = () => `Kalorienziel = <b>${fmtNum(kcal(), 0)} kcal</b> <span class="hint small">${KCAL_HINT}</span>`;
   const mk = (key, label) => ({ key, label, unit: 'g', decimals: 0, int: true, step: 5, get: () => tmp[key], set: (x) => { tmp[key] = x == null ? null : Math.round(x); } });
+  const fields = [mk('p', 'Eiweiß'), mk('c', 'Kohlenh.'), mk('f', 'Fett')];
+  const same = () => sug && tmp.p === sug.p && tmp.c === sug.c && tmp.f === sug.f;
+  const calcBtn = () => (sug
+    ? `<button type="button" class="kp-calc ${same() ? 'on' : ''}" id="kpCalc">${ico('calc')}<span>${same() ? 'Berechnet nach Ernährungspedia' : 'Nach Ernährungspedia berechnen'}<small>${fmtNum(sug.kcal, 0)} kcal · E ${sug.p} · K ${sug.c} · F ${sug.f} g</small></span></button>`
+    : `<button type="button" class="kp-calc" id="kpCalcBody">${ico('calc')}<span>Aus Körperdaten berechnen<small>Körperdaten und Gewicht eintragen</small></span></button>`);
   Keypad.open({
     owner: current().view,
     chips: true,
-    fields: [mk('p', 'Eiweiß'), mk('c', 'Kohlenh.'), mk('f', 'Fett')],
+    fields,
     title: () => '<b>Tagesziele</b>',
-    extraHtml: () => `<div class="kp-preview" id="kpPreview">${preview()}</div>`,
-    onChange: () => { const p = $('#kpPreview'); if (p) p.innerHTML = preview(); },
+    extraHtml: () => `${calcBtn()}<div class="kp-preview" id="kpPreview">${preview()}</div>`,
+    onDraw: (root) => {
+      const b = $('#kpCalc', root);
+      if (b) b.onclick = () => {
+        Object.assign(tmp, { p: sug.p, c: sug.c, f: sug.f });
+        Keypad.set(tmp[Keypad.currentKey()]);
+        Keypad.update(fields);
+        Keypad.redrawExtra();
+      };
+      const bb = $('#kpCalcBody', root);
+      if (bb) bb.onclick = () => { Keypad.close(); Rechner.bodySheet(); };
+    },
+    onChange: () => { const p = $('#kpPreview'); if (p) p.innerHTML = preview(); const b = $('#kpCalc'); if (b && b.classList.contains('on') !== !!same()) Keypad.redrawExtra(); },
     okLabel: 'Speichern',
     validate: () => (kcal() ? '' : 'Bitte Makros eintragen'),
     onCancel: () => {},

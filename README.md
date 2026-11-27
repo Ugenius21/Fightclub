@@ -16,10 +16,16 @@ Fightclub ist eine Fitness-App mit sachlichem, datenorientiertem Design. Damit v
 - **Maschine besetzt?** Über das Pfeil-Symbol oben rechts sortierst du das Training um, auf Wunsch auch dauerhaft im Plan.
 - **Notizen pro Übung**: eine dauerhafte Notiz (z. B. Sitzposition, Einstellung) und eine Notiz für heute (z. B. Muskelgefühl). Die Notiz von heute siehst du beim nächsten Mal unter „Letztes Mal“.
 - **Trainingsübersicht** nach dem Training mit Sätzen, Volumen, Dauer und **neuen Bestwerten** (inkl. Steigerung in %).
-- **Fortschritt**: Diagramm pro Übung (max. Gewicht, geschätztes 1RM oder Volumen) mit Start, Aktuell, Bestwert und Steigerung, dazu Trendlinie (lineare Regression) mit Steigung pro Woche und R².
+- **Fortschritt**: Diagramm pro Übung (max. Gewicht, geschätztes 1RM oder Volumen) mit Start, Aktuell, Bestwert und Steigerung, dazu Trendlinie (lineare Regression) mit Steigung pro Woche und R². Das 1RM wird nach der Trainingspedia mit der Epley-Formel aus Sätzen bis 10 Wiederholungen geschätzt.
+- **Volumen pro Muskel** (*Fortschritt → Volumen*): Sätze pro Woche für 12 Muskelgruppen im Vergleich zu MV, MEV, MAV und MRV aus der Trainingspedia (siehe unten).
+- **Aufwärmsätze** nach Trainingspedia Pro: im Training an der ersten Übung („Aufwärmsätze“) und im Übungsmenü jeder Übung.
+- **Deload-Hinweis**: Trainierst du 6 Wochen oder länger ohne leichtere Woche, erinnert die Startseite an einen Deload (alle 4–8 Wochen laut Trainingspedia).
 - **Kalender**: Trainingstage in der Farbe des Plans (z. B. Push = Rot, Beine = Blau). Hier kannst du auch Trainings nachtragen.
-- **Körpergewicht** mit Diagramm (1M / 3M / 6M / 1J / Alle), unter *Fortschritt → Körpergewicht*, ebenfalls mit Trendlinie.
+- **Körpergewicht** mit Diagramm (1M / 3M / 6M / 1J / Alle), unter *Fortschritt → Gewicht*, ebenfalls mit Trendlinie, dazu die **Wochenschnitte** mit Veränderung zur Vorwoche (so empfiehlt es die Ernährungspedia).
 - **Ernährung** als eigener Bereich wie bei MyFitnessPal: Kalorien-Tagebuch mit Mahlzeiten, **Strichcode-Scanner**, **Lebensmittelsuche** (findet auch, was du noch nie eingetragen oder gescannt hast) und Tageszielen (siehe unten).
+- **Ratgeber**: ein Chat für Fragen zu Training und Ernährung – per Text oder Sprache. Grundlage sind deine drei Bücher *Ernährungspedia*, *Trainingspedia* und *Trainingspedia Pro* (siehe unten).
+- **Körperdaten & Richtwerte** (*Profil → Körperdaten*): Aus Ziel, Geschlecht, Alter, Größe, Gewicht und Körperfett rechnet die App Wasserbedarf, Verbrauch, Kalorienziel und Makros mit den Formeln der Ernährungspedia aus – auf Wunsch direkt als Tagesziele.
+- **Wasser-Tracker** im Ernährungs-Tagebuch mit Ziel nach der Ernährungspedia (1 Liter pro 20 kg Körpergewicht).
 - **Excel-Export** (.xlsx) aller Daten zur Auswertung.
 - **Login per E-Mail**, damit dein Stand auf allen Geräten synchron ist (siehe unten).
 
@@ -92,7 +98,7 @@ Ein eigener Bereich (Tab **Ernährung**, Kopfzeile mit petrolfarbener Linie) zum
 
 - **Tagebuch** mit Frühstück, Mittagessen, Abendessen und Snacks, oben die Bilanz **Ziel − Essen = Übrig** sowie Balken für Eiweiß, Kohlenhydrate und Fett. Mit ‹ › oder durch Tippen aufs Datum wechselst du den Tag.
 - **Strichcode scannen:** Die Kamera erkennt den Strichcode auf der Verpackung. Die Nährwerte kommen aus [Open Food Facts](https://world.openfoodfacts.org), einer freien Datenbank mit sehr vielen deutschen Produkten. Danach nur noch die Menge wählen (Portion, 50 g, 100 g … oder eintippen) und **Hinzufügen**. Klappt die Live-Kamera nicht, geht es auch per **Foto** oder durch **Eintippen** der Ziffern.
-- **Unbekanntes Produkt?** Einmal selbst anlegen – in zwei Schritten: erst Name und Marke, dann Eiweiß, Kohlenhydrate und Fett pro 100 g von der Verpackung. Die Kalorien rechnet die App aus (Eiweiß und Kohlenhydrate × 4, Fett × 9 kcal/g). Beim nächsten Scan wird es sofort erkannt, auch offline und auf allen Geräten.
+- **Unbekanntes Produkt?** Einmal selbst anlegen – in zwei Schritten: erst Name und Marke, dann Eiweiß, Kohlenhydrate und Fett pro 100 g von der Verpackung. Die Kalorien rechnet die App aus – mit der Energiedichte aus der Ernährungspedia: Eiweiß und Kohlenhydrate × 4,1, Fett × 9,3 kcal/g. Beim nächsten Scan wird es sofort erkannt, auch offline und auf allen Geräten.
 - **Suche:** Das Suchfeld steht oben im Tagebuch (und hinter jedem „Hinzufügen“). Schon beim Tippen erscheinen Treffer aus drei Quellen:
   1. **deine** Rezepte, eigenen und zuletzt gegessenen Lebensmittel,
   2. eine **eingebaute Liste mit rund 400 Grundnahrungsmitteln und Gerichten** (Obst, Gemüse, Fleisch, Milchprodukte, Brot, Getränke, Fast Food …) – sofort und offline, auch wenn du das Lebensmittel noch nie eingetragen hast. Die Werte sind übliche Richtwerte pro 100 g, dazu passende Portionen („1 Stück“, „1 Scheibe“, „1 Glas“). Groß-/Kleinschreibung und Umlaute spielen keine Rolle („Hähnchen“ = „Haehnchen“),
@@ -101,11 +107,52 @@ Ein eigener Bereich (Tab **Ernährung**, Kopfzeile mit petrolfarbener Linie) zum
   Ein online gefundenes Produkt wird beim ersten Eintragen gemerkt und ist danach sofort und offline da.
 - **Zuletzt gegessen** mit einem Tipp erneut eintragen, **„Wie gestern übernehmen“** für eine ganze Mahlzeit, **Schnell-Eintrag**: nur die Makros eintippen, die Kalorien werden berechnet.
 - **Rezepte** für Gerichte, die du oft isst: Name, Anzahl Portionen und Zutaten. Zutaten findest du über dieselbe Suche (eigene, eingebaute Liste, Open Food Facts). Kalorien und Makros werden für das ganze Gericht und pro Portion berechnet (optional mit dem Gewicht nach dem Kochen). **Per Scan:** Zutat scannen, Menge wählen, und der Scanner öffnet sich sofort für die nächste Zutat, bis du auf *Fertig* tippst. Ein angefangenes Rezept bleibt als „Rezept in Arbeit“ erhalten. Im Tagebuch erscheinen Rezepte in der Suche ganz oben und lassen sich mit *½ / 1 / 1½ / 2 Portionen* eintragen.
-- **Ziele:** Auf die Bilanz tippen und die Makroziele eintragen, das Kalorienziel ergibt sich daraus.
-- **Statistik:** 14-Tage-Diagramm, Durchschnittswerte und die Verteilung von Eiweiß, Kohlenhydraten und Fett.
+- **Wasser:** Unter der Bilanz steht der Wasser-Tracker mit *+250 ml* und *+500 ml*. Das Ziel rechnet die App aus deinem Gewicht aus (1 l pro 20 kg). Getränke, die du im Tagebuch in ml einträgst (z. B. Cola Zero), zählen automatisch mit – alkoholische nicht. Antippen von „Wasser“ zeigt die Hinweise aus dem Buch und erlaubt, die Menge direkt einzutragen.
+- **Ziele:** Auf die Bilanz tippen und die Makroziele eintragen, das Kalorienziel ergibt sich daraus. Mit **„Nach Ernährungspedia berechnen“** übernimmst du die aus deinen Körperdaten berechneten Werte.
+- **Statistik:** oben **Verbrauch & Tempo**: Sobald du zwei Wochen regelmäßig wiegst (mind. 3× pro Woche) und an mindestens 10 von 14 Tagen vollständig trackst, berechnet die App deinen echten Verbrauch nach der Methode der Ernährungspedia, vergleicht dein Tempo mit deinem Ziel und sagt, um wie viele Kalorien du anpassen solltest. Darunter das 14-Tage-Diagramm, Durchschnittswerte und die Verteilung von Eiweiß, Kohlenhydraten und Fett.
 - **Produkte:** Deine eigenen und gescannten Lebensmittel verwalten.
 
 Die Kamera fragt beim ersten Scan nach Erlaubnis. Wurde sie abgelehnt: *iPhone-Einstellungen → Safari → Kamera → Fragen/Erlauben*. Die Strichcode-Erkennung läuft komplett auf dem iPhone. Nur das Nachschlagen eines neuen Produkts und die Online-Suche brauchen Internet.
+
+## Ratgeber
+
+Der Reiter **Ratgeber** ist ein Chat für deine Fragen zu Training, Ernährung und Regeneration – zum Beispiel „Wie viel Wasser sollte ich trinken?“, „Wie viel Protein brauche ich in der Diät?“ oder „Wie wärme ich mich für 100 kg Kniebeugen auf?“.
+
+- **Fragen per Text oder Sprache:** Tippe aufs Mikrofon und sprich – die Frage wird nach dem Sprechen automatisch gesendet. Wo die Spracherkennung nicht verfügbar ist, nutzt du die Diktier-Taste (Mikrofon) der iPhone-Tastatur.
+- **Vorlesen:** Antworten auf gesprochene Fragen werden vorgelesen (einstellbar: *Aus / Bei Sprache / Immer*); jede Antwort lässt sich über das Lautsprecher-Symbol vorlesen.
+- **Fundament sind deine drei Bücher.** Jede Aussage aus einem Buch hat eine Quellenangabe wie *Ernährungspedia · S. 66* – antippen öffnet die Buchseite. Ergänzendes Wissen, das nicht aus den Büchern stammt, ist als „Ergänzend“ gekennzeichnet.
+- **Persönlich:** Der Ratgeber rechnet mit deinen Daten aus der App (Gewicht, Tagebuch, Training, Körperdaten) und den Formeln der Bücher.
+
+**Zwei Arten zu antworten:**
+
+1. **Ohne KI (kostenlos, offline):** Der Ratgeber rechnet mit den Formeln der Bücher (Wasser, Verbrauch, Kalorien, Makros, Protein, 1RM, Aufwärmen, Volumen, Deload, Satzpausen, Planwahl, Supplemente) und zeigt die passenden Buchstellen.
+2. **Mit KI (Claude von Anthropic):** Frei formulierte Antworten. Claude sucht dafür selbst in deinen Büchern, liest deine Daten aus der App und rechnet nach den Formeln der Bücher. Einrichten: auf [console.anthropic.com](https://console.anthropic.com) ein Konto anlegen, unter *Billing* etwas Guthaben aufladen, unter *API Keys* einen Schlüssel erstellen und ihn in der App unter *Ratgeber → Einstellungen* (Schieberegler oben rechts) eintragen, dann *Testen* und *Speichern*. Der Schlüssel bleibt nur auf diesem Gerät (er wird nicht synchronisiert). Kosten pro Frage ungefähr: Opus 5.5 5–15 Cent, Sonnet 5.5 3–8 Cent, Haiku 5.5 unter 1 Cent. Ohne Internet antwortet der Ratgeber automatisch ohne KI.
+
+**Deine Bücher freischalten:** Die drei Bücher sind gekaufte, persönliche E-Books. Damit sie im öffentlichen GitHub-Repo nicht lesbar sind, liegen ihre Texte nur **verschlüsselt** in `docs/wissen/buecher.bin` (AES-256-GCM, Schlüssel aus einem Freischalt-Code abgeleitet). Den Code gibst du einmal unter *Ratgeber → Bücher freischalten* ein; danach sind die Bücher auf dem Gerät – und über die Synchronisierung auf deinen anderen Geräten – freigeschaltet, auch offline. Der Code steht bewusst nirgends im Repo. Die Texte wurden automatisch aus den Buchseiten erkannt; Abbildungen und Tabellen fehlen teilweise, die wichtigsten Tabellen und Formeln sind zusätzlich als Kernwissen hinterlegt.
+
+## Werte aus deinen Büchern
+
+Diese Formeln und Richtwerte aus den Büchern rechnet die App selbst – im Ratgeber und in den übrigen Bereichen:
+
+| Was | Regel | Quelle | In der App |
+|---|---|---|---|
+| Wasser | 1 Liter pro 20 kg Körpergewicht, danach nach Urin (ca. 5× täglich, hell) anpassen | Ernährungspedia S. 66–67 | Tagebuch (Wasser), Profil, Ratgeber |
+| Kalorien aus Makros | 4,1 × (Eiweiß + Kohlenhydrate) + 9,3 × Fett | Ernährungspedia S. 19–21 | überall, wo Kalorien aus Makros berechnet werden |
+| Verbrauch | Ø Zufuhr − Gewichtsänderung (kg/Woche) × 1000 kcal, aus 2–3 Wochen Wochenschnitten | Ernährungspedia S. 13–14 | Statistik, Profil, Ratgeber |
+| Diät-Tempo | höchstens 0,5–1,5 % des Körpergewichts pro Woche je nach Körperfett; Defizit = kg × 7000 kcal ÷ 7 | Ernährungspedia S. 17 | Profil, Statistik, Ratgeber |
+| Aufbau-Tempo | Anfänger 1–1,5 %, Fortgeschrittene 0,5–1 %, Profis 0,5 % pro Monat; Überschuss = kg × 2800 kcal ÷ 30 + 50–100 kcal | Ernährungspedia S. 15, 58 | Profil, Statistik, Ratgeber |
+| Protein | 1,6 g/kg, je Faktor (ab 30, KFA ≤ 12 %, Defizit, pflanzlich, Ausdauer) eine Stufe bis 3,2 g/kg | Ernährungspedia S. 30 | Profil, Tagesziele, Ratgeber |
+| Fett, Kohlenhydrate, Ballaststoffe | Diät 0,5–0,7 g/kg Fett, Aufbau 0,7–1,2 g/kg (mind. 20 % der Kalorien); Rest Kohlenhydrate; 10–20 g Ballaststoffe je 1000 kcal | Ernährungspedia S. 25, 59 | Profil, Tagesziele, Ratgeber |
+| Kalorien anpassen | fehlendes Tempo (kg/Woche) × 1000 kcal, erst wenn auch die nächste Woche und der Trend nicht passen | Ernährungspedia S. 55–59 | Statistik, Ratgeber |
+| Wiegen | täglich unter gleichen Bedingungen, ganze Wochen vergleichen | Ernährungspedia S. 47–54 | Gewicht (Wochenschnitt) |
+| Volumen | Sätze pro Muskel und Woche: MV / MEV / MAV / MRV nach Dr. Mike Israetel | Trainingspedia S. 33–37 | Fortschritt → Volumen, Ratgeber |
+| 1RM | Epley, Brzycki, Lander – aus Sätzen bis 10 Wiederholungen | Trainingspedia S. 74–75 | Fortschritt, Ratgeber |
+| Deload | alle 4–8 Wochen, ca. 7 Tage mit etwa halbem Volumen | Trainingspedia S. 56–67 | Training (Hinweis), Ratgeber |
+| Aufwärmen | 10 × 20 % → 8 × 40 % → 6 × 60 % → 4 × 80 % → 1 × 90 % (bei 4–8 Wdh.), 10 × 30 % → 7 × 60 % → 3 × 90 % (ab 10 Wdh.) | Trainingspedia Pro S. 26 | Training, Ratgeber |
+| Satzpausen, Planwahl | 1–5 Wdh. 4–6 min, 6–20 Wdh. 3–5 min; bis 3 Einheiten Ganzkörper, 4–5 Push/Pull oder OK/UK | Trainingspedia Pro S. 8, 27 | Ratgeber |
+| Supplemente | z. B. Kreatin 0,05–0,1 g/kg, Vitamin D3 20–80 IE/kg, Koffein 1–6 mg/kg | Ernährungspedia S. 96–97 | Ratgeber |
+
+Ohne eigene Daten schätzt die App den Verbrauch zunächst mit der Formel von Mifflin-St Jeor × Aktivitätsfaktor (die Bücher empfehlen dafür einen Verbrauchsrechner) und ersetzt den Wert durch den echten Verbrauch, sobald zwei Wochen Gewicht und Tagebuch vorliegen. Die Übungen werden ihrem Hauptmuskel automatisch zugeordnet; unter *Fortschritt → Volumen → Übungen den Muskeln zuordnen* lässt sich das ändern.
 
 ## Excel
 
@@ -173,8 +220,12 @@ docs/                           Web-App
 ├── js/fooddb.js                  Eingebaute Lebensmittel-Liste (Richtwerte pro 100 g) für die Suche
 ├── js/recipes.js                 Rezepte (Zutaten scannen/suchen, Portionen)
 ├── js/scanner.js                 Strichcode-Scanner (Kamera/Foto)
+├── js/wissen.js                  Bücher: entschlüsseln (WebCrypto) und durchsuchen (BM25)
+├── js/rechner.js                 Formeln der Bücher: Wasser, Verbrauch, Makros, Volumen, 1RM, Aufwärmen, Deload
+├── js/ratgeber.js                Ratgeber: Chat, Spracheingabe, Vorlesen, Claude-Anbindung
+├── wissen/buecher.bin            Buchtexte, verschlüsselt (AES-256-GCM)
 ├── sw.js                         Offline-Speicher: Start ohne Netz, Updates im Hintergrund
-├── vendor/                       Strichcode-Erkennung (barcode-detector + ZXing-C++ WebAssembly, MIT/Apache-2.0)
+├── vendor/                       Strichcode-Erkennung (barcode-detector + ZXing-C++ WebAssembly, MIT/Apache-2.0), Anthropic-SDK (Apache-2.0)
 └── fonts/                        IBM Plex Sans & Mono (App), Bangers (nur Icon-Vorlage), SIL Open Font License
 design/icon.svg                 Vorlage für das App-Icon (Seife im Comic-Look)
 supabase/setup.sql              Tabelle + Zugriffsregeln für den Sync

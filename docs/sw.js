@@ -7,15 +7,18 @@
 
    Bei jeder Änderung an den Dateien VERSION erhöhen
    (immer dieselbe Nummer wie APP_VERSION in app.js). */
-const VERSION = 'fightclub-v13';
+const VERSION = 'fightclub-v14';
 const PREFIX = 'fightclub-';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'js/icons.js', 'js/data.js', 'js/sync.js', 'js/xlsx.js', 'js/scanner.js', 'js/fooddb.js', 'js/food.js', 'js/recipes.js',
+  'js/wissen.js', 'js/rechner.js', 'js/ratgeber.js', 'wissen/buecher.bin',
   'vendor/barcode-detector.js', 'vendor/zxing_reader.wasm',
   'fonts/ibm-plex-sans.woff2', 'fonts/ibm-plex-mono-400.woff2', 'fonts/ibm-plex-mono-500.woff2',
   'icon-soap-180.png', 'icon-soap-192.png', 'icon-soap-512.png',
 ];
+// vendor/anthropic-sdk.js (KI im Ratgeber) wird erst bei Bedarf geladen und dann gemerkt –
+// ohne Netz gibt es ohnehin keine KI-Antworten.
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 
 /** Antwort so ablegen, dass der Browser sie nicht von sich aus weiterverwendet: Er fragt

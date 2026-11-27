@@ -7,7 +7,7 @@
    ========================================================= */
 
 /** Wird im Profil angezeigt – so lässt sich prüfen, ob die neueste Version geladen ist. */
-const APP_VERSION = '13';
+const APP_VERSION = '14';
 
 const STORE_KEY = 'fightclub-data';
 const DRAFT_KEY = 'fightclub-draft';
@@ -80,7 +80,7 @@ function touchSettings() { data.settings.upd = Date.now(); }
 let pendingRender = false;
 function busyInput() {
   const a = document.activeElement;
-  return !!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || sheetOpen() || Keypad.isOpen();
+  return !!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || sheetOpen() || Keypad.isOpen() || Ratgeber.busy();
 }
 function flushPendingRender() {
   if (!pendingRender || busyInput()) return;
@@ -191,7 +191,7 @@ async function shareFile(bytesOrText, name, mime) {
    NAVIGATION
    ========================================================= */
 
-const TABS = ['plans', 'food', 'calendar', 'progress', 'profile'];
+const TABS = ['plans', 'food', 'calendar', 'progress', 'ratgeber', 'profile'];
 const nav = { tab: 'plans', stack: [] };
 const current = () => nav.stack[nav.stack.length - 1] || { view: nav.tab };
 
@@ -260,9 +260,15 @@ function render(anim) {
   const c = current();
   document.body.classList.toggle('workout-mode', c.view === 'workout');
   document.body.classList.toggle('food-mode', c.view === 'food');
+  document.body.classList.toggle('chat-mode', c.view === 'ratgeber');
   if (Keypad.isOpen() && Keypad.owner() !== c.view) Keypad.close();
-  if (c.view !== 'workout') { $('#timerHolder').innerHTML = ''; $('#footHolder').innerHTML = ''; }
-  const views = { plans: viewPlans, plan: viewPlan, workout: viewWorkout, calendar: viewCalendar, progress: viewProgress, food: viewNutrition, profile: viewProfile };
+  if (c.view !== 'workout') $('#timerHolder').innerHTML = '';
+  // Die Fußzeile gehört dem Training (wird neu gezeichnet) bzw. dem Ratgeber –
+  // dessen Eingabezeile bleibt stehen, damit Text und Fokus erhalten bleiben.
+  const foot = $('#footHolder');
+  if (!(c.view === 'ratgeber' && $('#chatForm', foot))) foot.innerHTML = '';
+  if (c.view !== 'ratgeber') Ratgeber.stopVoice();
+  const views = { plans: viewPlans, plan: viewPlan, workout: viewWorkout, calendar: viewCalendar, progress: viewProgress, food: viewNutrition, ratgeber: viewRatgeber, profile: viewProfile };
   (views[c.view] || viewPlans)(c);
   if (anim) {
     const v = $('#view');
@@ -795,6 +801,7 @@ function viewPlans() {
     <h2>Diese Woche: <span class="num">${weekCount}</span> Training${weekCount === 1 ? '' : 's'}</h2>
     <div class="week">${week}</div>
   </div>`;
+  html += Rechner.deloadHintHtml();
 
   if (draft) {
     html += `<button class="resume" id="resume">
@@ -829,6 +836,7 @@ function viewPlans() {
   if ($('#firstPlan')) $('#firstPlan').onclick = () => planEditor();
   if ($('#samples')) $('#samples').onclick = createSamples;
   if ($('#resume')) $('#resume').onclick = () => go('workout');
+  Rechner.bindDeload(v);
   $$('[data-plan]', v).forEach((b) => b.onclick = () => go('plan', { planId: b.dataset.plan }));
   $$('[data-start]', v).forEach((b) => b.onclick = () => startWorkout(b.dataset.start, todayStr()));
 }
@@ -1197,6 +1205,7 @@ function viewWorkout() {
       ${perm ? `<div class="bubble"><small>Notiz</small>${esc(perm)}</div>` : ''}
       ${e.note ? `<div class="bubble today"><small>Heute</small>${esc(e.note)}</div>` : ''}
       <div class="last">${last ? `Letztes Mal (${fmtDate(last.workout.date, false)}): <b>${setsSummary(last.entry.sets)}</b>${last.entry.note ? ` · „${esc(last.entry.note)}“` : ''}` : 'Erstes Training dieser Übung – noch keine Vergleichswerte.'}</div>
+      ${ei === 0 ? `<button class="warm-link" data-warm="0">${ico('zap')}Aufwärmsätze</button>` : ''}
       <div class="sets-head"><span>Satz</span><span>Gewicht</span><span>Wdh.</span></div>
       ${rows}
       <button class="add-set" data-addset="${ei}">${ico('plus')}Satz</button>
@@ -1315,17 +1324,20 @@ function viewWorkout() {
   });
 
   $$('[data-note]', v).forEach((b) => b.onclick = () => notesSheet(draft.entries[Number(b.dataset.note)]));
+  $$('[data-warm]', v).forEach((b) => b.onclick = () => { Keypad.close(); Rechner.warmupSheet(draft.entries[Number(b.dataset.warm)], true); });
 
   $$('[data-exmenu]', v).forEach((b) => b.onclick = () => {
     const ei = Number(b.dataset.exmenu);
     const e = draft.entries[ei];
     openSheet(`
       ${sheetHead(esc(e.name))}
+      <button class="btn" id="mWarm">${ico('zap')}Aufwärmsätze</button>
       <button class="btn" id="mNote">${ico('note')}Notizen</button>
       <button class="btn" id="mProg">${ico('progress')}Fortschritt</button>
       <button class="btn danger" id="mDel">Aus diesem Training entfernen</button>
       <p class="hint small center" style="margin-top:10px">Die Reihenfolge änderst du oben rechts.</p>
     `, () => {
+      $('#mWarm').onclick = () => Rechner.warmupSheet(e, ei === 0);
       $('#mNote').onclick = () => notesSheet(e);
       $('#mProg').onclick = () => { closeSheet(); progressState.name = e.name; switchTab('progress'); };
       $('#mDel').onclick = () => {
@@ -1687,7 +1699,7 @@ function diffCard(label, diff, unit, invert = false) {
 const progressState = { name: null, metric: 'max', tab: 'exercise' };
 const METRICS = {
   max: { label: 'Max. kg', calc: (sets) => Math.max(...sets.map((s) => s.w)) },
-  orm: { label: '1RM', calc: (sets) => Math.max(...sets.map((s) => (s.r === 1 ? s.w : s.w * (1 + s.r / 30)))) },
+  orm: { label: '1RM', calc: (sets) => Rechner.e1rm(sets) },
   vol: { label: 'Volumen', calc: (sets) => sets.reduce((a, s) => a + s.w * s.r, 0) },
 };
 
@@ -1696,10 +1708,12 @@ function viewProgress() {
   const v = $('#view');
   v.innerHTML = `<div class="seg">
       <button data-ptab="exercise" class="${progressState.tab === 'exercise' ? 'on' : ''}">Übungen</button>
-      <button data-ptab="weight" class="${progressState.tab === 'weight' ? 'on' : ''}">Körpergewicht</button>
+      <button data-ptab="weight" class="${progressState.tab === 'weight' ? 'on' : ''}">Gewicht</button>
+      <button data-ptab="volume" class="${progressState.tab === 'volume' ? 'on' : ''}">Volumen</button>
     </div><div id="progView"></div>`;
   $$('[data-ptab]', v).forEach((b) => b.onclick = () => { progressState.tab = b.dataset.ptab; render(); });
   if (progressState.tab === 'weight') viewWeight($('#progView'));
+  else if (progressState.tab === 'volume') Rechner.viewVolume($('#progView'));
   else viewExerciseProgress($('#progView'));
 }
 
@@ -1745,7 +1759,7 @@ function viewExerciseProgress(v) {
     ${[...points].reverse().map((p) => `<div class="row-item"><div class="grow"><div class="t">${fmtDateLong(p.date)}</div><div class="s">${esc(p.label)}</div>${notesOf[p.date] ? `<div class="s">Notiz: ${esc(notesOf[p.date])}</div>` : ''}</div><b>${withUnit(fmtNum(p.y) + ' kg')}</b></div>`).join('')}`;
 
   lineChart($('#chart'), points, color, 'kg');
-  if (progressState.metric === 'orm') $('#chart').insertAdjacentHTML('beforeend', '<p class="hint small center" style="margin:6px 0 0">1RM = geschätztes Maximalgewicht für 1 Wiederholung</p>');
+  if (progressState.metric === 'orm') $('#chart').insertAdjacentHTML('beforeend', `<p class="hint small center" style="margin:6px 0 0">1RM = geschätztes Maximalgewicht für 1 Wiederholung (Epley-Formel aus Sätzen bis 10 Wdh.) ${citeHtml('Trainingspedia', '75')}</p>`);
   $('#exSel').onchange = (e) => { progressState.name = e.target.value; render(); };
   $$('[data-metric]', v).forEach((b) => b.onclick = () => { progressState.metric = b.dataset.metric; render(); });
 }
@@ -1813,6 +1827,7 @@ function viewWeight(v) {
         ${statCard('Minimum', ys.length ? `${fmtNum(Math.min(...ys))} kg` : '–')}
         ${statCard('Maximum', ys.length ? `${fmtNum(Math.max(...ys))} kg` : '–')}
       </div>
+      ${Rechner.weekAvgHtml()}
       <span class="label">Einträge</span>
       ${[...all].reverse().slice(0, 60).map((w) => `<button class="row-item" data-wid="${w.id}"><div class="grow t">${fmtDateLong(w.date)}</div><b>${withUnit(fmtNum(w.kg) + ' kg')}</b><span class="chev">${ico('chevr')}</span></button>`).join('')}
     ` : `<div class="empty"><div class="big">${ico('scale')}</div><p>Trag dein Gewicht regelmäßig ein, um den Verlauf zu sehen.</p></div>`}`;
@@ -1876,8 +1891,10 @@ function viewProfile() {
     <span class="label">Darstellung</span>
     <div class="seg">${[['system', 'Wie iPhone'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([k, l]) => `<button data-theme-set="${k}" class="${getTheme() === k ? 'on' : ''}">${l}</button>`).join('')}</div>
 
-    <span class="label">Ernährung</span>
+    <span class="label">Körper & Ernährung</span>
+    <button class="value-btn" id="bodyBtn">${ico('profile')}<span>Körperdaten</span><b class="${Rechner.bodySummary() ? '' : 'unset'}">${esc(Rechner.bodySummary() || 'eintragen')}</b></button>
     <button class="value-btn" id="goalsBtn">${ico('target')}<span>Tagesziele</span><b>${withUnit(fmtNum(st.kcalGoal, 0) + ' kcal')}</b></button>
+    <div class="panel book-vals"><div class="res-title">Deine Richtwerte nach der Ernährungspedia</div>${Rechner.valuesHtml()}</div>
 
     <span class="label">Daten</span>
     <button class="btn" id="xlsxBtn">${ico('table')}Excel-Export (.xlsx)</button>
@@ -1929,6 +1946,8 @@ function viewProfile() {
   $('#importBtn').onclick = () => $('#importFile').click();
   $('#importFile').onchange = importBackup;
   $('#goalsBtn').onclick = goalsSheet;
+  $('#bodyBtn').onclick = Rechner.bodySheet;
+  if ($('#valsApply')) $('#valsApply').onclick = () => goalsSheet({ suggest: true });
   $('#updateBtn').onclick = checkForUpdate;
   $('#themeBtn').onclick = () => { applyTheme(isDark() ? 'light' : 'dark'); render(); };
   $$('[data-theme-set]', v).forEach((b) => b.onclick = () => { applyTheme(b.dataset.themeSet); render(); });
@@ -1981,7 +2000,7 @@ function exportExcel() {
       const vol = e.sets.reduce((a, s) => a + s.w * s.r, 0);
       woSets += e.sets.length; woVol += vol;
       exRows.push([w.date, planName(w.planId), e.name, e.sets.length, Math.max(...e.sets.map((s) => s.w)), e.sets.reduce((a, s) => a + s.r, 0), vol,
-        +Math.max(...e.sets.map((s) => (s.r === 1 ? s.w : s.w * (1 + s.r / 30)))).toFixed(1), e.note || '']);
+        +Rechner.e1rm(e.sets).toFixed(1), e.note || '']);   // Epley aus Sätzen bis 10 Wdh. (Trainingspedia S. 75)
     }
     woRows.push([w.date, planName(w.planId), w.entries.length, woSets, woVol, w.dur || null]);
   }
@@ -2106,6 +2125,7 @@ document.addEventListener('focusin', (e) => {
   const t = e.target;
   if (!t.matches || !t.matches(TEXT_INPUT)) return;
   clearTimeout(typingTimer);
+  if (t.closest('#footHolder')) { queueViewport(); return; }   // Chat-Eingabe: Gerüst folgt der Tastatur (syncViewport)
   document.body.classList.add('typing');
   const box = t.closest('.sheet-card, main');
   if (!box) return;
@@ -2135,7 +2155,11 @@ function syncViewport() {
   if (!vv) return;
   const root = document.documentElement.style;
   const keyboard = window.innerHeight - vv.height > 120;
-  const shifted = keyboard && vv.offsetTop > 1;
+  // Im Ratgeber sitzt die Eingabezeile unten: Bei offener Tastatur rückt das ganze
+  // Gerüst in den sichtbaren Bereich darüber – Verlauf oben, Eingabe direkt über der Tastatur.
+  const a = document.activeElement;
+  const chatInput = !!(a && a.id === 'chatIn');
+  const shifted = keyboard && (vv.offsetTop > 1 || chatInput);
   if (shifted) {
     root.setProperty('--vv-h', vv.height + 'px');
     root.setProperty('--vv-top', vv.offsetTop + 'px');
