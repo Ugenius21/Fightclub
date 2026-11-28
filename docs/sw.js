@@ -7,7 +7,7 @@
 
    Bei jeder Änderung an den Dateien VERSION erhöhen
    (immer dieselbe Nummer wie APP_VERSION in app.js). */
-const VERSION = 'fightclub-v15';
+const VERSION = 'fightclub-v16';
 const PREFIX = 'fightclub-';
 // Buchseiten (Bilder) bleiben über Updates hinweg gespeichert – sie ändern sich nicht.
 const PAGES = 'fightclub-seiten-1';
@@ -19,8 +19,6 @@ const FILES = [
   'fonts/ibm-plex-sans.woff2', 'fonts/ibm-plex-mono-400.woff2', 'fonts/ibm-plex-mono-500.woff2',
   'icon-soap-180.png', 'icon-soap-192.png', 'icon-soap-512.png',
 ];
-// vendor/anthropic-sdk.js (KI im Ratgeber) wird erst bei Bedarf geladen und dann gemerkt –
-// ohne Netz gibt es ohnehin keine KI-Antworten.
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 
 /** Antwort so ablegen, dass der Browser sie nicht von sich aus weiterverwendet: Er fragt

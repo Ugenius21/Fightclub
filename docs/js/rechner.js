@@ -661,6 +661,197 @@ const Rechner = (() => {
   }
 
   /* =========================================================
+     TRAININGSAUSWERTUNG – Häufigkeit, Volumen, Progression, Deload
+     Empfehlungen nach Trainingspedia (S. 14, 34–37, 48, 57–62, 72, 94)
+     und Trainingspedia Pro (S. 7–8, 12–13, 21–22, 46–47)
+     ========================================================= */
+
+  const repSets = (e) => (e.sets || []).filter((s) => s.r > 0);
+  const daysBetween = (a, b) => Math.round((parseDate(b) - parseDate(a)) / 86400000);
+  const pctTxt = (x, d = 0) => `${fmtNum(x * 100, d)} %`;
+  const STATUS = { neu: 'erst eine Einheit', steigt: 'steigt', haelt: 'hält', stagniert: 'stagniert', sinkt: 'sinkt' };
+
+  /** Verlauf einer Übung (älteste Einheit zuerst): Veränderung, letzter Bestwert, Einordnung.
+      Mit Gewicht zählt das geschätzte 1RM (Epley, Sätze bis 10 Wdh.), ohne Gewicht die beste Wiederholungszahl. */
+  function exerciseTrend(rows) {
+    const weighted = rows.some((r) => r.e1rm > 0);
+    const list = weighted ? rows.filter((r) => r.e1rm > 0) : rows;
+    const val = (r) => (weighted ? r.e1rm : r.maxReps);
+    const n = list.length;
+    const out = { n, weighted, unit: weighted ? 'kg' : 'Wdh.', last: list[n - 1] };
+    if (n < 2) return { ...out, status: 'neu', change: 0 };
+    const k = n >= 6 ? 2 : 1;   // Anfang und Ende gemittelt, damit ein einzelner Ausreißer nicht täuscht
+    const a = mean(list.slice(0, k).map(val));
+    const b = mean(list.slice(-k).map(val));
+    let best = val(list[0]), bestI = 0;
+    list.forEach((r, i) => { if (i && val(r) > best * 1.005) { best = val(r); bestI = i; } });   // neuer Bestwert: mehr als 0,5 % darüber
+    const since = n - 1 - bestI;
+    const daysSince = daysBetween(list[bestI].date, list[n - 1].date);
+    const spanDays = daysBetween(list[0].date, list[n - 1].date);
+    const change = a ? (b - a) / a : 0;
+    let status = 'haelt';
+    if (change <= -0.03) status = 'sinkt';
+    else if (since >= 3 && daysSince >= 14) status = 'stagniert';
+    else if (change >= 0.02) status = 'steigt';
+    return { ...out, a, b, best, change, since, daysSince, spanDays, perWeek: spanDays >= 7 ? change / (spanDays / 7) : null, status };
+  }
+
+  /** Kennzahlen der letzten „weeks“ Kalenderwochen (inklusive der laufenden) */
+  function analyzeTraining(weeks = 8) {
+    weeks = Math.max(2, Math.min(52, Math.round(Number(weeks)) || 8));
+    const today = todayStr();
+    const thisMon = mondayOf(today);
+    const from = addDays(thisMon, -7 * (weeks - 1));
+    const all = sortedWorkouts().filter((w) => w.date <= today && w.entries.some((e) => repSets(e).length));   // neueste zuerst
+    const inWin = all.filter((w) => w.date >= from).reverse();   // älteste zuerst
+    const firstEver = all.length ? all[all.length - 1].date : null;
+    const setsOf = (w) => w.entries.reduce((n, e) => n + repSets(e).length, 0);
+
+    const weekList = Array.from({ length: weeks }, (_, i) => {
+      const monday = addDays(thisMon, -7 * (weeks - 1 - i));
+      const list = inWin.filter((w) => mondayOf(w.date) === monday);
+      return { monday, sessions: list.length, sets: list.reduce((n, w) => n + setsOf(w), 0), current: monday === thisMon };
+    });
+    // Schnitt aus den letzten (bis zu 4) abgeschlossenen Wochen seit dem ersten Training
+    const done = weekList.filter((w) => !w.current && firstEver && addDays(w.monday, 6) >= firstEver).slice(-4);
+    const ref = done.length ? done : weekList.filter((w) => w.current);
+    const perWeek = mean(ref.map((w) => w.sessions)) || 0;
+
+    // Sätze und Einheiten pro Muskel und Woche (nur der Hauptmuskel zählt)
+    const vFrom = ref[0].monday;
+    const vTo = done.length ? addDays(ref[ref.length - 1].monday, 6) : today;
+    const sets = {}, hits = {};
+    MUSCLES.forEach((m) => { sets[m[0]] = 0; hits[m[0]] = 0; });
+    const unknown = new Map();
+    all.forEach((w) => {
+      if (w.date < vFrom || w.date > vTo) return;
+      const seen = new Set();
+      w.entries.forEach((e) => {
+        const n = repSets(e).length;
+        if (!n) return;
+        const m = muscleOf(e.name);
+        if (m && sets[m] != null) { sets[m] += n; seen.add(m); } else if (m === undefined) unknown.set(norm(e.name), e.name);
+      });
+      seen.forEach((m) => { hits[m] += 1; });
+    });
+    const nW = ref.length;
+    const muscles = MUSCLES.map((m) => {
+      const n = sets[m[0]] / nW;
+      const z = zone(m, n);
+      return { key: m[0], name: m[1], sets: n, freq: hits[m[0]] / nW, mv: m[2], mev: m[3], lo: m[4], hi: m[5], mrv: m[6], zone: z[0], zoneText: z[1] };
+    });
+
+    // Übungen im Zeitraum
+    const byEx = new Map();
+    inWin.forEach((w) => w.entries.forEach((e) => {
+      const rs = repSets(e);
+      if (!rs.length) return;
+      const weighted = rs.filter((s) => s.w > 0);
+      const top = weighted.length ? weighted.reduce((x, s) => (s.w > x.w || (s.w === x.w && s.r > x.r) ? s : x)) : rs.reduce((x, s) => (s.r > x.r ? s : x));
+      const k = norm(e.name);
+      const x = byEx.get(k) || { name: e.name, rows: [] };
+      x.rows.push({ date: w.date, e1rm: e1rm(rs), maxReps: Math.max(...rs.map((s) => s.r)), top, sets: rs.length });
+      byEx.set(k, x);
+    }));
+    const exercises = [...byEx.values()]
+      .map((x) => ({ name: x.name, rows: x.rows, muscle: muscleOf(x.name), ...exerciseTrend(x.rows) }))
+      .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'de'));
+
+    const reps = inWin.flatMap((w) => w.entries.flatMap((e) => repSets(e).filter((s) => s.w > 0).map((s) => s.r)));
+    const repShare = reps.length ? { n: reps.length, low: reps.filter((r) => r < 5).length / reps.length, mid: reps.filter((r) => r >= 5 && r <= 15).length / reps.length, high: reps.filter((r) => r > 15).length / reps.length } : null;
+    const notes = [];
+    [...inWin].reverse().forEach((w) => w.entries.forEach((e) => { if (e.note && notes.length < 6) notes.push({ date: w.date, name: e.name, text: String(e.note).slice(0, 160) }); }));
+
+    const b = body();
+    const lv = LEVELS.find((x) => x[0] === b.level);
+    const bal = balance();
+    return {
+      weeks, from, today, sessions: inWin.length, sets: inWin.reduce((n, w) => n + setsOf(w), 0), perWeek, refWeeks: nW, partial: !done.length,
+      weekList, muscles, unknown: [...unknown.values()], exercises, repShare, notes, streak: trainingStreak(),
+      goal: b.goal || '', level: lv ? lv[1] : '', weightTrend: bal.ok ? bal.perWeek : null, firstEver, spanDays: firstEver ? daysBetween(firstEver, today) : 0,
+    };
+  }
+
+  /** Empfehlungen nach den Büchern (Markdown mit Quellen), wichtigste zuerst */
+  function trainingAdvice(a) {
+    const out = [];
+    const list = (xs) => xs.join(', ');
+    /** Höchstens 4 nennen, den Rest zusammenfassen (bleibt auf dem Handy lesbar) */
+    const some = (xs) => (xs.length > 4 ? `${list(xs.slice(0, 4))} und ${xs.length - 4} weitere` : list(xs));
+    if (!a.sessions) {
+      out.push(`In den letzten ${a.weeks} Wochen ist kein Training gespeichert. Wähle einen Plan, der zu deiner Zeit passt: bis 3 Einheiten pro Woche Ganzkörper, 4–5 Push/Pull oder Oberkörper/Unterkörper, 6 auch Push/Pull/Beine ${src(P, 8)}. Am wichtigsten ist ein Plan, den du langfristig durchziehst.`);
+      return out;
+    }
+    const diet = a.goal === 'diet';
+    if (a.perWeek < 2) out.push(`Du trainierst im Schnitt **${fmtNum(a.perWeek, 1)}-mal pro Woche**. Für den besten Muskelaufbau jeden Muskel **2–3-mal pro Woche** belasten ${src(T, 94)} – mit 2–3 Einheiten am besten als Ganzkörperplan ${src(P, 8)}.`);
+
+    const stag = a.exercises.filter((x) => x.status === 'stagniert');
+    const down = a.exercises.filter((x) => x.status === 'sinkt' && x.n >= 3);
+    if (stag.length || down.length) {
+      const names = [...stag.map((x) => `${x.name} (seit ${x.since} Einheiten kein neuer Bestwert)`), ...down.map((x) => `${x.name} (${fmtSigned(x.change * 100, 0)} %)`)];
+      let t = `**Stagnation**: ${some(names)}. `;
+      t += a.level === 'Anfänger'
+        ? `Als Anfänger bei Stagnation das Gewicht um **10 %** senken und von dort wieder von Einheit zu Einheit steigern ${src(T, 57)}.`
+        : `Nach der Trainingspedia Pro gibt es zwei Fälle: Fühlst du dich dabei **unterfordert**, trainierst du zu wenig – dann mehr bzw. härter trainieren, z. B. **+1 Satz pro Übung und Einheit** ${src(P, 21)}. Fühlst du dich **überfordert**, ist es zu viel – dann das Volumen senken ${src(P, 12)} ${src(P, 13)}.`;
+      if (a.streak.weeks >= 4) t += ` Nach ${a.streak.weeks} Wochen ohne leichtere Woche kann auch Erschöpfung dahinterstecken: Stagnation nach Wochen mit Fortschritt ist ein Zeichen für Overreaching ${src(T, 48)} – dann zuerst ein Deload.`;
+      if (diet) t += ` In der Diät ist es schon ein Erfolg, die Kraft zu halten – das Training anfangs kaum ändern ${src(P, 46)}.`;
+      out.push(t);
+    }
+
+    const under = a.muscles.filter((m) => m.mev > 0 && m.sets > 0 && m.sets < m.mev).sort((x, y) => x.sets / x.mev - y.sets / y.mev);
+    const none = a.muscles.filter((m) => m.mev > 0 && m.sets === 0);
+    const over = a.muscles.filter((m) => m.sets >= m.mrv);
+    const once = a.muscles.filter((m) => m.sets >= Math.max(4, m.mev) && m.freq > 0 && m.freq < 1.5);
+    if (under.length) out.push(`**Zu wenig Volumen** (unter dem MEV): ${some(under.map((m) => `${m.name} ${fmtNum(m.sets, 1)} Sätze pro Woche (MEV ${m.mev}, MAV ${m.lo}–${m.hi})`))} ${src(T, 34)}. Steigere schrittweise um **1 Satz pro Übung und Einheit** ${src(P, 21)} – Ziel ist zunächst der untere MAV-Bereich ${src(T, 36)}.`);
+    if (over.length) out.push(`**Am oder über dem MRV**: ${some(over.map((m) => `${m.name} ${fmtNum(m.sets, 1)} Sätze pro Woche (MRV ${m.mrv})`))}. Mehr ist dort kaum regenerierbar – 1 Satz pro Übung und Einheit weniger ${src(P, 21)} oder einen Deload einplanen ${src(T, 60)}.${diet ? ` In der Diät sinkt das MRV zusätzlich ${src(P, 47)}.` : ''}`);
+    if (once.length) out.push(`${some(once.map((m) => m.name))} trainierst du nur etwa **einmal pro Woche** – verteile die Sätze besser auf 2–3 Einheiten ${src(T, 94)}. Solange es bei einmal bleibt, Volumenänderungen dort mit dem Faktor 2–3 multiplizieren ${src(P, 22)}.`);
+    if (none.length) out.push(`**Nicht trainiert**: ${some(none.map((m) => m.name))}${a.unknown.length ? ` – oder die Übungen dafür sind noch keinem Muskel zugeordnet (${list(a.unknown.slice(0, 4))}; Fortschritt → Volumen)` : ''}. Richtwerte pro Woche: ${list(none.slice(0, 3).map((m) => `${m.name} MEV ${m.mev}, MAV ${m.lo}–${m.hi}`))} ${src(T, 34)}.`);
+
+    if (a.streak.weeks >= 6) out.push(`Seit **${a.streak.weeks} Wochen** ohne leichtere Woche: Zeit für einen **Deload** – rund eine Woche ${src(T, 62)} mit etwa **halbem Volumen** ${src(T, 58)}; geplant alle 4–8 Wochen, früher bei Anzeichen von Overreaching ${src(T, 60)}.${diet ? ` In der Diät am besten mit einem Diet Break kombinieren ${src(P, 47)}.` : ''}`);
+    else if (a.streak.weeks >= 4) out.push(`Seit ${a.streak.weeks} Wochen ohne leichtere Woche – plane in den nächsten Wochen einen Deload ein (alle 4–8 Wochen) ${src(T, 60)}.`);
+
+    if (a.repShare && a.repShare.n >= 20) {
+      if (a.repShare.low > 0.5) out.push(`Über die Hälfte deiner Sätze hat **unter 5 Wiederholungen**. Für Muskelaufbau haben sich 70–85 % vom 1RM bewährt ${src(T, 72)} – etwa 5–15 Wiederholungen; die Volumen-Richtwerte gelten für 8–20 Wdh. ${src(T, 34)}.`);
+      else if (a.repShare.high > 0.5) out.push(`Über die Hälfte deiner Sätze hat **mehr als 15 Wiederholungen**. Bewährt haben sich 70–85 % vom 1RM ${src(T, 72)}, also eher 5–15 Wiederholungen.`);
+    }
+    const up = a.exercises.filter((x) => x.status === 'steigt' && x.n >= 3);
+    if (up.length) out.push(`**Fortschritt**: ${list(up.slice(0, 4).map((x) => `${x.name} ${fmtSigned(x.change * 100, 0)} %`))}. Passt das Tempo zu deinem Trainingsniveau, das **Volumen beibehalten** ${src(P, 13)} – Fortgeschrittene steigern sich etwa von Woche zu Woche, Anfänger von Einheit zu Einheit ${src(T, 14)}.`);
+    if (a.spanDays < 21) out.push(`Für eine belastbare Bewertung einen Plan mindestens **3–4 Wochen** durchziehen und den Fortschritt im Bereich **6–12 Wiederholungen** bei gleicher Technik beurteilen ${src(P, 7)}.`);
+    if (!out.length) out.push(`Alles im Rahmen: Volumen passend, keine Stagnation. Bewerte nach jedem Zyklus (3–4 Wochen plus Deload) erneut ${src(P, 7)}.`);
+    return out;
+  }
+
+  /** Auswertung als Text für die KI: Zahlen, Einordnung und die Hinweise der App */
+  function trainingReport(weeks = 8) {
+    const a = analyzeTraining(weeks);
+    const L = [`Trainingsauswertung der letzten ${a.weeks} Kalenderwochen (${fmtDate(a.from)} bis ${fmtDate(a.today)}):`];
+    if (!a.sessions) {
+      L.push(`- Keine Trainings in diesem Zeitraum gespeichert${a.firstEver ? ` (letztes Training vor dem Zeitraum, erstes überhaupt am ${fmtDate(a.firstEver)})` : ' (noch gar keine Trainings)'}.`);
+      return L.join('\n');
+    }
+    L.push(`- Einheiten: ${a.sessions} (${a.sets} Arbeitssätze), Ø ${fmtNum(a.perWeek, 1)} pro Woche (${a.partial ? 'nur laufende Woche' : `letzte ${a.refWeeks} abgeschlossene Wochen`}); erstes Training überhaupt: ${fmtDate(a.firstEver)}`);
+    L.push(`- Pro Woche ab Montag (Einheiten/Sätze): ${a.weekList.map((w) => `${fmtDate(w.monday, false)} ${w.sessions}/${w.sets}${w.current ? ' (läuft)' : ''}`).join(' · ')}`);
+    L.push(`- Wochen ohne Deload: ${a.streak.weeks}${a.streak.deload ? ` (letzte leichte Woche ab ${fmtDate(a.streak.deload)})` : ''}`);
+    L.push(`- Ziel: ${a.goal ? goalName(a.goal) : 'nicht eingetragen'} · Trainingsniveau: ${a.level || 'nicht eingetragen'}${a.weightTrend != null ? ` · Körpergewicht ${fmtSigned(a.weightTrend, 2)} kg pro Woche` : ''}`);
+    L.push(`- Sätze pro Muskel und Woche (Ø ${a.partial ? 'laufende Woche' : `${a.refWeeks} Wochen`}, nur Hauptmuskel) · Einheiten pro Woche mit dem Muskel · Einordnung nach Israetel:`);
+    a.muscles.forEach((m) => L.push(`  ${m.name}: ${fmtNum(m.sets, 1)} Sätze · ${fmtNum(m.freq, 1)}× · ${m.zoneText} (MV ${m.mv}, MEV ${m.mev}, MAV ${m.lo}–${m.hi}, MRV ${m.mrv})`));
+    if (a.unknown.length) L.push(`  Nicht zugeordnet (nicht gezählt): ${a.unknown.join(', ')}`);
+    L.push('- Übungen (Einheiten · Verlauf im Zeitraum · letzte Einheit):');
+    a.exercises.slice(0, 18).forEach((x) => {
+      const t = x.last.top;
+      const top = `${t.w > 0 ? `${fmtNum(t.w, 2)} kg × ` : ''}${t.r}`;
+      const trend = x.n < 2 ? STATUS.neu
+        : `${x.weighted ? `e1RM ${fmtNum(x.a, 1)} → ${fmtNum(x.b, 1)} kg` : `beste Wdh. ${fmtNum(x.a, 0)} → ${fmtNum(x.b, 0)}`} (${fmtSigned(x.change * 100, 1)} %${x.perWeek != null ? `, ${fmtSigned(x.perWeek * 100, 1)} % pro Woche` : ''}), ${STATUS[x.status]}${x.status === 'stagniert' ? ` seit ${x.since} Einheiten/${x.daysSince} Tagen` : ''}`;
+      L.push(`  ${x.name}: ${x.n}× · ${trend} · zuletzt ${fmtDate(x.last.date)}: ${x.last.sets} Sätze, bester Satz ${top}`);
+    });
+    if (a.repShare) L.push(`- Wiederholungen der Sätze mit Gewicht: ${pctTxt(a.repShare.low)} unter 5 · ${pctTxt(a.repShare.mid)} 5–15 · ${pctTxt(a.repShare.high)} über 15`);
+    if (a.notes.length) L.push(`- Letzte Notizen: ${a.notes.map((n) => `${fmtDate(n.date, false)} ${n.name}: „${n.text}“`).join(' · ')}`);
+    L.push('- Hinweise der App nach den Büchern:');
+    trainingAdvice(a).forEach((t) => L.push(`  • ${t.replace(/\*\*/g, '')}`));
+    return L.join('\n');
+  }
+
+  /* =========================================================
      RATGEBER: Rechen-Antworten ohne KI
      ========================================================= */
 
@@ -906,6 +1097,50 @@ const Rechner = (() => {
     return { md: `${hits.length ? '' : '**Sinnvolle Supplemente laut Ernährungspedia:**\n'}${list}\n\nDosierungen nach der Ernährungspedia ${src(E, 96)} ${src(E, 97)}. Mängel klärst du am besten per Blutbild beim Arzt.`, ...(kg ? {} : { goto: need('weight') }) };
   }
 
+  /** Training auswerten – insgesamt oder für eine Übung („Wie steigere ich mein Bankdrücken?“) */
+  function askTraining(q) {
+    const a = analyzeTraining(8);
+    const advice = trainingAdvice(a);
+    // Übung aus der Frage – genau („Bankdrücken“) oder über ein Teilwort („Kreuzheben“ → „Rumänisches Kreuzheben“)
+    const words = foldText(q).split(/[^a-z0-9]+/).filter((w) => w.length >= 6);
+    const loose = a.exercises.find((e) => foldText(e.name).split(/[^a-z0-9]+/).some((t) => t.length >= 6 && words.some((w) => t === w || t.startsWith(w) || w.startsWith(t))));
+    const ex = findExercise(q) || (loose && loose.name);
+    const x = ex && a.exercises.find((e) => norm(e.name) === norm(ex));
+    if (ex && !x) return { md: `**${ex}** hast du in den letzten ${a.weeks} Wochen nicht trainiert – dazu kann ich noch nichts auswerten.\n\nSo beurteilst du Fortschritt: einen Plan mindestens 3–4 Wochen durchziehen und die Leistung im Bereich 6–12 Wiederholungen bei gleicher Technik vergleichen ${src(P, 7)}.` };
+    if (x) {
+      const m = x.muscle ? a.muscles.find((y) => y.key === x.muscle) : null;
+      const rows = x.rows.slice(-6).map((r) => `- ${fmtDate(r.date, false)}: ${r.top.w > 0 ? `${kgTxt(r.top.w, 2)} × ` : ''}${r.top.r}${x.weighted ? ` · e1RM ${kgTxt(r.e1rm, 1)}` : ''} (${r.sets} Sätze)`).join('\n');
+      const head = x.n < 2 ? `**${x.name}**: erst eine Einheit in den letzten ${a.weeks} Wochen.`
+        : `**${x.name}: ${STATUS[x.status]}** – ${x.weighted ? `e1RM ${kgTxt(x.a, 1)} → **${kgTxt(x.b, 1)}**` : `beste Wiederholungen ${fmtNum(x.a, 0)} → **${fmtNum(x.b, 0)}**`} (${fmtSigned(x.change * 100, 1)} %) in ${x.n} Einheiten${x.status === 'stagniert' ? `, seit ${x.since} Einheiten kein neuer Bestwert` : ''}.`;
+      const tips = [];
+      if (x.status === 'stagniert' || x.status === 'sinkt') {
+        tips.push(a.level === 'Anfänger'
+          ? `Als Anfänger: Gewicht um **10 %** senken${x.weighted ? ` (auf ca. ${kgTxt(plate(x.last.top.w * 0.9), 2)})` : ''} und wieder von Einheit zu Einheit steigern ${src(T, 57)}.`
+          : `Unterfordert? Dann **+1 Satz pro Übung und Einheit** ${src(P, 21)}. Überfordert (schlechter Schlaf, wenig Motivation, Gelenke)? Dann weniger Volumen ${src(P, 12)} ${src(P, 13)}.`);
+        if (a.streak.weeks >= 4) tips.push(`Seit ${a.streak.weeks} Wochen ohne Deload – Stagnation nach Wochen mit Fortschritt deutet auf Overreaching hin ${src(T, 48)}; dann zuerst eine leichte Woche mit etwa halbem Volumen ${src(T, 58)}.`);
+        if (a.goal === 'diet') tips.push(`In der Diät ist es schon ein Erfolg, die Kraft zu halten ${src(P, 46)}.`);
+      } else if (x.status === 'steigt') {
+        tips.push(`Läuft: Volumen beibehalten, solange die Progression zu deinem Niveau passt ${src(P, 13)} – Fortgeschrittene steigern sich etwa von Woche zu Woche, Anfänger von Einheit zu Einheit ${src(T, 14)}.`);
+      } else {
+        tips.push(`Langfristig ist mehr Gewicht bei gleicher, sauberer Technik die beste Progression – beurteile sie im Bereich 6–12 Wiederholungen ${src(P, 7)}. Bleibt sie aus und du fühlst dich unterfordert: +1 Satz pro Übung und Einheit ${src(P, 21)}.`);
+      }
+      if (m) tips.push(`${m.name}: **${fmtNum(m.sets, 1)} Sätze pro Woche** (${m.zoneText}; MEV ${m.mev}, MAV ${m.lo}–${m.hi}, MRV ${m.mrv}) ${src(T, 34)}${m.freq > 0 && m.freq < 1.5 ? ` – nur etwa 1× pro Woche, besser 2–3× ${src(T, 94)}` : ''}.`);
+      return { md: `${head}\n${rows}\n\n**Empfehlung nach deinen Büchern:**\n${tips.map((t) => `- ${t}`).join('\n')}`, goto: ['volume', 'Volumen ansehen'] };
+    }
+    if (!a.sessions) return { md: advice[0] };
+    const st = (s) => a.exercises.filter((e) => e.status === s && e.n >= 2).map((e) => e.name);
+    const facts = [
+      `**${a.sessions} Einheiten** in ${a.weeks} Wochen, im Schnitt **${fmtNum(a.perWeek, 1)} pro Woche**`,
+      st('steigt').length ? `Fortschritt: ${st('steigt').slice(0, 5).join(', ')}` : '',
+      st('stagniert').concat(st('sinkt')).length ? `Stagnation: ${st('stagniert').concat(st('sinkt')).slice(0, 5).join(', ')}` : '',
+      `Wochen ohne Deload: ${a.streak.weeks}`,
+    ].filter(Boolean);
+    return {
+      md: `**Deine Trainingsauswertung** (letzte ${a.weeks} Wochen):\n${facts.map((f) => `- ${f}`).join('\n')}\n\n**Empfehlungen nach deinen Büchern:**\n${advice.slice(0, 5).map((t) => `- ${t}`).join('\n')}`,
+      goto: ['volume', 'Volumen ansehen'],
+    };
+  }
+
   // Reihenfolge zählt: spezielle Fragen zuerst
   const INTENTS = [
     [/aufwarm|warm ?up|einwarm|warme? (ich )?mich|warmen/, askWarmup],
@@ -921,6 +1156,7 @@ const Rechner = (() => {
     [/satzpause|pausenzeit|pause zwischen|wie lange pause|pausen? (zwischen|bei|nach)|pausier/, askRest],
     [/trainingsplan|welcher plan|\bsplit\b|ganzkorper|push ?pull|oberkorper|wie oft (soll|sollte|kann|muss) ich (pro woche )?trainieren|trainingsfreq|trainingstage/, askPlan],
     [/wochenschnitt|gewichtsverlauf|mein gewicht|nehme ich (ab|zu)|wiegen|waage/, askWeight],
+    [/auswert|analys|bewert|beurteil|einschatz|fortschritt|stagnier|plateau|nicht (mehr )?weiter|nicht voran|steiger\w* ich|verbesser\w* ich|wie (lauft|steht|lief|entwickelt sich) (es|mein)|mein training|meine trainings/, askTraining],
   ];
 
   /** Rechen-Antwort zu einer Frage oder null: { md, goto?: [ziel, text] }.
@@ -946,12 +1182,12 @@ const Rechner = (() => {
 
   function suggestions() {
     return [
+      'Werte mein Training aus und gib mir Empfehlungen',
       'Wie viel Wasser sollte ich am Tag trinken?',
       'Wie hoch ist mein Kalorienverbrauch?',
       'Wie viel Protein brauche ich?',
       'Wie viele Sätze pro Woche für die Brust?',
       'Wie wärme ich mich für 100 kg Kniebeugen auf?',
-      'Wann sollte ich einen Deload machen?',
     ];
   }
 
@@ -1118,7 +1354,7 @@ const Rechner = (() => {
   }
 
   return {
-    ask, suggestions, snapshot, exerciseHistory, goto,
+    ask, suggestions, snapshot, exerciseHistory, goto, analyzeTraining, trainingAdvice, trainingReport,
     plan, e1rm, epley, warmup, waterDay, setWater, dietRate, volume, muscleOf, trainingStreak, weekAverages, goalSuggestion,
     bodySheet, bodySummary, valuesHtml, waterCardHtml, bindWater, waterSheet, balanceHtml, bindBalance, weekAvgHtml,
     viewVolume, warmupSheet, deloadHintHtml, bindDeload, MUSCLES,

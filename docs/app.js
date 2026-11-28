@@ -7,7 +7,7 @@
    ========================================================= */
 
 /** Wird im Profil angezeigt – so lässt sich prüfen, ob die neueste Version geladen ist. */
-const APP_VERSION = '15';
+const APP_VERSION = '16';
 
 const STORE_KEY = 'fightclub-data';
 const DRAFT_KEY = 'fightclub-draft';
@@ -267,7 +267,7 @@ function render(anim) {
   // dessen Leiste bleibt beim Neuzeichnen stehen.
   const foot = $('#footHolder');
   if (!(c.view === 'ratgeber' && $('#chatForm', foot))) foot.innerHTML = '';
-  if (c.view !== 'ratgeber') Ratgeber.stopVoice();
+  if (c.view !== 'ratgeber') Ratgeber.leave();
   const views = { plans: viewPlans, plan: viewPlan, workout: viewWorkout, calendar: viewCalendar, progress: viewProgress, food: viewNutrition, ratgeber: viewRatgeber, profile: viewProfile };
   (views[c.view] || viewPlans)(c);
   if (anim) {

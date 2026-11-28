@@ -23,7 +23,7 @@ Fightclub ist eine Fitness-App mit sachlichem, datenorientiertem Design. Damit v
 - **Kalender**: Trainingstage in der Farbe des Plans (z. B. Push = Rot, Beine = Blau). Hier kannst du auch Trainings nachtragen.
 - **Körpergewicht** mit Diagramm (1M / 3M / 6M / 1J / Alle), unter *Fortschritt → Gewicht*, ebenfalls mit Trendlinie, dazu die **Wochenschnitte** mit Veränderung zur Vorwoche (so empfiehlt es die Ernährungspedia).
 - **Ernährung** als eigener Bereich wie bei MyFitnessPal: Kalorien-Tagebuch mit Mahlzeiten, **Strichcode-Scanner**, **Lebensmittelsuche** (findet auch, was du noch nie eingetragen oder gescannt hast) und Tageszielen (siehe unten).
-- **Ratgeber**: ein Chat für Fragen zu Training und Ernährung – per Text oder Sprache. Grundlage sind deine drei Bücher *Ernährungspedia*, *Trainingspedia* und *Trainingspedia Pro* (siehe unten).
+- **Ratgeber**: ein Chat für Fragen zu Training und Ernährung – per Text oder Mikrofon. Er **wertet dein Training aus** und gibt Empfehlungen auf Grundlage deiner drei Bücher *Ernährungspedia*, *Trainingspedia* und *Trainingspedia Pro*, mit Seitenangaben zum Nachlesen. Auf Wunsch antwortet Google Gemini frei formuliert (kostenloser Tarif, siehe unten).
 - **Körperdaten & Richtwerte** (*Profil → Körperdaten*): Aus Ziel, Geschlecht, Alter, Größe, Gewicht und Körperfett rechnet die App Wasserbedarf, Verbrauch, Kalorienziel und Makros mit den Formeln der Ernährungspedia aus – auf Wunsch direkt als Tagesziele.
 - **Wasser-Tracker** im Ernährungs-Tagebuch mit Ziel nach der Ernährungspedia (1 Liter pro 20 kg Körpergewicht).
 - **Excel-Export** (.xlsx) aller Daten zur Auswertung.
@@ -116,19 +116,49 @@ Die Kamera fragt beim ersten Scan nach Erlaubnis. Wurde sie abgelehnt: *iPhone-E
 
 ## Ratgeber
 
-Der Reiter **Ratgeber** ist ein Chat für deine Fragen zu Training, Ernährung und Regeneration – zum Beispiel „Wie viel Wasser sollte ich trinken?“, „Wie viel Protein brauche ich in der Diät?“ oder „Wie wärme ich mich für 100 kg Kniebeugen auf?“.
+Der Reiter **Ratgeber** ist ein Chat für deine Fragen zu Training, Ernährung und Regeneration – zum Beispiel „Werte mein Training aus“, „Wie steigere ich mein Bankdrücken?“, „Wie viel Protein brauche ich in der Diät?“ oder „Wie wärme ich mich für 100 kg Kniebeugen auf?“.
 
 - **Fragen per Text:** Tippe unten auf *Deine Frage …* – oben öffnet sich ein Eingabefeld, das über der Tastatur steht. So siehst du beim Tippen immer, was du schreibst. Mit *Fragen* (oder *Senden* auf der Tastatur) geht die Frage ab. Schließt du die Seite vorher, bleibt der angefangene Text erhalten.
-- **Fragen per Sprache:** Tippe aufs Mikrofon und sprich – die Frage wird nach dem Sprechen automatisch gesendet. Wo die Spracherkennung nicht verfügbar ist, öffnet sich das Eingabefeld, und du diktierst mit dem Mikrofon der iPhone-Tastatur.
-- **Vorlesen:** Antworten auf gesprochene Fragen werden vorgelesen (einstellbar: *Aus / Bei Sprache / Immer*); jede Antwort lässt sich über das Lautsprecher-Symbol vorlesen. Die App wählt automatisch die beste **männliche deutsche Stimme** auf dem Gerät und liest Antworten am Stück, mit ausgeschriebenen Abkürzungen und Einheiten. Unter *Ratgeber → Einstellungen → Stimme* wählst du eine andere Stimme und das Tempo (*Ruhig / Normal / Zügig*); Antippen spielt eine Probe. **Die natürlichste Stimme** bekommst du, wenn du sie einmal auf dem iPhone lädst: *Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch* → z. B. *Yannick* oder *Markus* in der Version „Premium“ oder „Erweitert“. Danach die App einmal neu öffnen.
+- **Fragen per Mikrofon:** Tippe aufs Mikrofon und sprich – die Frage wird nach dem Sprechen automatisch gesendet. Wo die Spracherkennung nicht verfügbar ist, öffnet sich das Eingabefeld, und du diktierst mit dem Mikrofon der iPhone-Tastatur. (Vorgelesen wird seit Version 16 nichts mehr.)
+- **Trainingsauswertung:** Der Ratgeber wertet die letzten 8 Wochen aus: Einheiten pro Woche, Sätze und Häufigkeit pro Muskel im Vergleich zu MEV/MAV/MRV, Verlauf jeder Übung (geschätztes 1RM: steigt, hält, stagniert oder sinkt), Wochen ohne Deload und Wiederholungsbereiche. Daraus leitet er Empfehlungen nach den Büchern ab – z. B. bei Stagnation „unterfordert → +1 Satz pro Übung und Einheit, überfordert → weniger Volumen“ (Trainingspedia Pro S. 12–13, 21), als Anfänger 10 % weniger Gewicht (Trainingspedia S. 57), jeden Muskel 2–3-mal pro Woche (Trainingspedia S. 94), rechtzeitig ein Deload. Fragst du nach einer Übung („Ich komme beim Kniebeugen nicht weiter“), geht es genau um diese.
 - **Fundament sind deine drei Bücher.** Jede Aussage aus einem Buch hat eine Quellenangabe wie *Ernährungspedia · S. 66* – antippen öffnet die Buchseite. Ergänzendes Wissen, das nicht aus den Büchern stammt, ist als „Ergänzend“ gekennzeichnet.
 - **Buchseiten wie im PDF:** Die Seiten erscheinen so, wie sie im Buch aussehen (als Bild). Mit ＋ vergrößerst du die Seite (dann lässt sie sich verschieben), durch Wischen oder mit ‹ › blätterst du, und das Text-Symbol zeigt die Seite zusätzlich als Text. Unter *Ratgeber → Bücher* kannst du jedes Buch von vorn lesen und mit *Alle Seiten offline speichern* (ca. 31 MB) alle Seiten für unterwegs aufs Gerät laden – angesehene Seiten werden ohnehin aufgehoben, auch über App-Updates hinweg.
 - **Persönlich:** Der Ratgeber rechnet mit deinen Daten aus der App (Gewicht, Tagebuch, Training, Körperdaten) und den Formeln der Bücher.
 
 **Zwei Arten zu antworten:**
 
-1. **Ohne KI (kostenlos, offline, ohne Schlüssel):** Der Ratgeber rechnet mit den Formeln der Bücher (Wasser, Verbrauch, Kalorien, Makros, Protein, 1RM, Aufwärmen, Volumen, Deload, Satzpausen, Planwahl, Supplemente), nennt die passenden Kernaussagen der Bücher und zeigt die Sätze der Buchseite, in denen es steht. Folgefragen wie „Und im Aufbau?“ versteht er.
-2. **Mit KI (Claude von Anthropic):** Frei formulierte Antworten. Claude sucht dafür selbst in deinen Büchern, liest deine Daten aus der App und rechnet nach den Formeln der Bücher. Einrichten: auf [console.anthropic.com](https://console.anthropic.com) ein Konto anlegen, unter *Billing* etwas Guthaben aufladen, unter *API Keys* einen Schlüssel erstellen und ihn in der App unter *Ratgeber → Einstellungen* (Schieberegler oben rechts) eintragen, dann *Testen* und *Speichern*. Der Schlüssel bleibt nur auf diesem Gerät (er wird nicht synchronisiert). Kosten pro Frage ungefähr: Opus 5.5 5–15 Cent, Sonnet 5.5 3–8 Cent, Haiku 5.5 unter 1 Cent. Ohne Internet antwortet der Ratgeber automatisch ohne KI.
+1. **Ohne KI (kostenlos, offline):** Der Ratgeber rechnet mit den Formeln der Bücher (Wasser, Verbrauch, Kalorien, Makros, Protein, 1RM, Aufwärmen, Volumen, Deload, Satzpausen, Planwahl, Supplemente), wertet dein Training aus, nennt die passenden Kernaussagen der Bücher und zeigt die Sätze der Buchseite, in denen es steht. Folgefragen wie „Und im Aufbau?“ versteht er.
+2. **Mit KI (Google Gemini 3.8 Flash, kostenloser Tarif):** Frei formulierte Antworten und Auswertungen. Gemini bekommt mit jeder Frage deine Daten, die Trainingsauswertung der App, das Rechenergebnis nach den Formeln der Bücher und die passendsten Buchseiten – so reicht meist eine einzige Anfrage. Bei Bedarf schlägt Gemini selbst weiter in den Büchern nach oder liest den kompletten Verlauf einer Übung. Einschalten unter *Ratgeber → Einstellungen* (Schieberegler oben rechts) → **KI-Antworten: An** – vorher einmal den Server einrichten (nächster Abschnitt). Ohne Internet, ohne Anmeldung oder wenn das Tageskontingent aufgebraucht ist, antwortet der Ratgeber automatisch aus den Büchern und sagt dazu, warum.
+
+### Ratgeber mit KI einrichten (Google Gemini, kostenlos)
+
+Der Gemini-Schlüssel liegt **nicht in der App**, sondern nur auf deinem Supabase-Server: Die App schickt die Frage an die Supabase-Funktion `ratgeber` (Datei [`supabase/functions/ratgeber/index.ts`](supabase/functions/ratgeber/index.ts)), und erst diese fragt Gemini. Voraussetzung ist die Einrichtung von Login & Sync (oben). Dauer: etwa 10 Minuten, am bequemsten am PC.
+
+**Teil A – Gemini-Schlüssel holen**
+
+1. [aistudio.google.com/apikey](https://aistudio.google.com/apikey) öffnen, mit einem Google-Konto anmelden → **API-Schlüssel erstellen** (*Create API key*) → Schlüssel kopieren (beginnt meist mit `AIza…`). Für den kostenlosen Tarif **kein Zahlungskonto (Billing)** hinterlegen – dann kann nichts kosten.
+
+**Teil B – Funktion in Supabase anlegen (im Browser)**
+
+2. In deinem Supabase-Projekt links **Edge Functions** → **Deploy a new function** → **Via Editor**.
+3. Als Namen genau **`ratgeber`** eintragen, den Beispielcode im Editor vollständig löschen und den kompletten Inhalt von [`supabase/functions/ratgeber/index.ts`](supabase/functions/ratgeber/index.ts) einfügen (auf GitHub: Datei öffnen → *Copy raw file*) → **Deploy function**.
+4. In der Funktion die Einstellung **Verify JWT** (je nach Ansicht „Enforce JWT verification“ bzw. „Verify JWT with legacy secret“) **ausschalten** und speichern. Die Funktion prüft die Anmeldung selbst – das ist nötig, weil neue Supabase-Schlüssel (`sb_publishable_…`) keine JWTs mehr sind.
+5. Unter **Edge Functions → Secrets** zwei Einträge anlegen (*Add new secret*) und speichern:
+   - **`GEMINI_API_KEY`** = der Schlüssel aus Schritt 1
+   - **`ALLOWED_EMAILS`** = die E-Mail-Adresse, mit der du dich in der App anmeldest (mehrere mit Komma getrennt). Ohne diesen Eintrag antwortet die Funktion niemandem. Trag nur Adressen ein, für die schon ein Konto in der App besteht – sonst könnte sich jemand anderes mit dieser Adresse registrieren, solange „Confirm email“ ausgeschaltet ist.
+
+**Teil C – In der App einschalten**
+
+6. In der App angemeldet sein (*Profil*). Dann *Ratgeber → Einstellungen* → **KI-Antworten: An**. Die App prüft sofort die Verbindung (Anmeldung, Server, Schlüssel, Modell) – ohne dabei Kontingent zu verbrauchen – und meldet „Verbindung steht: Gemini 3.8 Flash ist bereit“ oder, was noch fehlt. Mit *Verbindung testen* geht das jederzeit.
+
+*Mit der Supabase-Kommandozeile geht Teil B auch so:* `supabase functions deploy ratgeber --no-verify-jwt` und `supabase secrets set GEMINI_API_KEY=… ALLOWED_EMAILS=…`. Optional lassen sich `ALLOWED_ORIGINS` (erlaubte Web-Adressen der App, Standard `https://ugenius21.github.io`) und `GEMINI_MODEL` (Standard `gemini-3.8-flash`) setzen.
+
+**So ist der Endpunkt abgesichert:** Der Schlüssel steht nur in den Supabase-Secrets – nicht im Repo, nicht in der App, nicht im Browser. Jede Anfrage braucht ein gültiges Login-Token deiner App, das die Funktion bei Supabase prüft, und nur Konten aus `ALLOWED_EMAILS` werden bedient. Anfragen von fremden Web-Adressen werden abgewiesen. Das Modell ist auf dem Server festgelegt. Weitergegeben werden nur Text und die Werkzeuge der App – keine Dateien, keine Google-Suche, keine Code-Ausführung –, mit Größen- und Längengrenzen und einer Bremse von 20 Anfragen pro Minute. Fragen, Antworten und Tokens werden nicht protokolliert.
+
+**Kostenloser Tarif – gut zu wissen:**
+
+- Google begrenzt die kostenlosen Anfragen pro Minute und pro Tag. Für Gemini 3.8 Flash sind es derzeit etwa **20 Anfragen am Tag** (Stand November 2026; die aktuellen Werte stehen in AI Studio unter *Rate limits*). Eine Frage braucht meist **eine** Anfrage, mit Nachschlagen zwei bis drei. Das Tageskontingent setzt Google um Mitternacht pazifischer Zeit zurück – bei uns meist um 9 Uhr morgens.
+- Im kostenlosen Tarif darf Google die Anfragen und Antworten zur Verbesserung seiner Dienste verwenden (auch Menschen können sie dafür lesen). Gesendet werden deine Frage, Buchauszüge sowie deine Trainings-, Ernährungs- und Körperdaten aus der App. Wenn dir das nicht recht ist, lass die KI aus – der Ratgeber funktioniert auch ohne. Mit einem Zahlungskonto bei Google entfällt diese Nutzung, dann kostet jede Anfrage aber etwas.
 
 **Deine Bücher freischalten:** Die drei Bücher sind gekaufte, persönliche E-Books. Damit sie im öffentlichen GitHub-Repo nicht lesbar sind, liegen ihre Texte nur **verschlüsselt** in `docs/wissen/buecher.bin` (AES-256-GCM, Schlüssel aus einem Freischalt-Code abgeleitet). Den Code gibst du einmal unter *Ratgeber → Bücher freischalten* ein; danach sind die Bücher auf dem Gerät – und über die Synchronisierung auf deinen anderen Geräten – freigeschaltet, auch offline. Der Code steht bewusst nirgends im Repo. Auch die Seitenbilder (`docs/wissen/seiten/`) liegen nur verschlüsselt vor – mit demselben Schlüssel und ohne den persönlichen Kaufvermerk. Für die Suche wurden die Texte automatisch aus den Buchseiten erkannt; die wichtigsten Tabellen und Formeln sind zusätzlich als Kernwissen hinterlegt.
 
@@ -150,6 +180,7 @@ Diese Formeln und Richtwerte aus den Büchern rechnet die App selbst – im Ratg
 | Volumen | Sätze pro Muskel und Woche: MV / MEV / MAV / MRV nach Dr. Mike Israetel | Trainingspedia S. 33–37 | Fortschritt → Volumen, Ratgeber |
 | 1RM | Epley, Brzycki, Lander – aus Sätzen bis 10 Wiederholungen | Trainingspedia S. 74–75 | Fortschritt, Ratgeber |
 | Deload | alle 4–8 Wochen, ca. 7 Tage mit etwa halbem Volumen | Trainingspedia S. 56–67 | Training (Hinweis), Ratgeber |
+| Trainingsauswertung | Fortschritt passend zum Trainingsniveau (Anfänger von Einheit zu Einheit, Fortgeschrittene von Woche zu Woche); Stagnation: unterfordert → +1 Satz pro Übung und Einheit, überfordert → weniger Volumen, Anfänger −10 % Gewicht; jeden Muskel 2–3× pro Woche; bei einmal pro Woche Änderungen × 2–3 | Trainingspedia S. 14, 48, 57, 94; Trainingspedia Pro S. 7, 12–13, 21–22, 46 | Ratgeber |
 | Aufwärmen | 10 × 20 % → 8 × 40 % → 6 × 60 % → 4 × 80 % → 1 × 90 % (bei 4–8 Wdh.), 10 × 30 % → 7 × 60 % → 3 × 90 % (ab 10 Wdh.) | Trainingspedia Pro S. 26 | Training, Ratgeber |
 | Satzpausen, Planwahl | 1–5 Wdh. 4–6 min, 6–20 Wdh. 3–5 min; bis 3 Einheiten Ganzkörper, 4–5 Push/Pull oder OK/UK | Trainingspedia Pro S. 8, 27 | Ratgeber |
 | Supplemente | z. B. Kreatin 0,05–0,1 g/kg, Vitamin D3 20–80 IE/kg, Koffein 1–6 mg/kg | Ernährungspedia S. 96–97 | Ratgeber |
@@ -223,15 +254,16 @@ docs/                           Web-App
 ├── js/recipes.js                 Rezepte (Zutaten scannen/suchen, Portionen)
 ├── js/scanner.js                 Strichcode-Scanner (Kamera/Foto)
 ├── js/wissen.js                  Bücher: entschlüsseln (WebCrypto) und durchsuchen (BM25)
-├── js/rechner.js                 Formeln der Bücher: Wasser, Verbrauch, Makros, Volumen, 1RM, Aufwärmen, Deload
-├── js/ratgeber.js                Ratgeber: Chat, Spracheingabe, Vorlesen, Claude-Anbindung
+├── js/rechner.js                 Formeln der Bücher: Wasser, Verbrauch, Makros, Volumen, 1RM, Aufwärmen, Deload, Trainingsauswertung
+├── js/ratgeber.js                Ratgeber: Chat, Spracheingabe, Antworten aus den Büchern, Gemini über die eigene Supabase-Funktion
 ├── wissen/buecher.bin            Buchtexte, verschlüsselt (AES-256-GCM)
 ├── wissen/seiten/                Buchseiten als Bilder (WebP), verschlüsselt – werden erst beim Ansehen geladen
 ├── sw.js                         Offline-Speicher: Start ohne Netz, Updates im Hintergrund
-├── vendor/                       Strichcode-Erkennung (barcode-detector + ZXing-C++ WebAssembly, MIT/Apache-2.0), Anthropic-SDK (Apache-2.0)
+├── vendor/                       Strichcode-Erkennung (barcode-detector + ZXing-C++ WebAssembly, MIT/Apache-2.0)
 └── fonts/                        IBM Plex Sans & Mono (App), Bangers (nur Icon-Vorlage), SIL Open Font License
 design/icon.svg                 Vorlage für das App-Icon (Seife im Comic-Look)
 supabase/setup.sql              Tabelle + Zugriffsregeln für den Sync
+supabase/functions/ratgeber/    Server-Funktion für den Ratgeber: prüft Login & Freigabe, hält den Gemini-Schlüssel, leitet an Gemini weiter
 Fightclub/
 ├── FightclubApp.swift          App-Einstieg und SwiftData-Container
 ├── Models/Models.swift         Datenmodelle (Plan, Übung, Training, Satz, Körpergewicht)

@@ -3,38 +3,45 @@
 /* =========================================================
    RATGEBER – Chat mit deinen Büchern
 
-   - Fragen per Text oder Sprache (Spracherkennung des iPhones; ohne sie:
-     Diktier-Taste der Tastatur), Antworten auf Wunsch vorgelesen.
+   - Fragen per Text oder Mikrofon (Spracherkennung des iPhones; ohne sie:
+     Diktier-Taste der Tastatur).
    - Grundlage sind deine drei Bücher (js/wissen.js) und deine Daten in der
-     App (js/rechner.js: Formeln der Bücher, z. B. Wasserbedarf).
-   - Ohne KI-Schlüssel: Antworten direkt aus den Büchern + Rechner,
-     kostenlos und offline.
-   - Mit eigenem Anthropic-Schlüssel: Claude antwortet frei, sucht dafür
-     selbst in den Büchern und liest deine Daten (Werkzeuge). Der Schlüssel
-     bleibt nur auf diesem Gerät.
+     App (js/rechner.js: Formeln der Bücher und Trainingsauswertung).
+   - Ohne KI: Antworten direkt aus den Büchern + Rechner, kostenlos und offline.
+   - Mit KI (Google Gemini): Gemini wertet deine Trainings- und Ernährungsdaten
+     aus und antwortet frei formuliert auf Grundlage der Bücher. Die Anfrage läuft
+     über deine eigene Supabase-Funktion „ratgeber“ – nur dort liegt der
+     API-Schlüssel, nie in der App (supabase/functions/ratgeber/index.ts).
    ========================================================= */
 
 const AI_KEY = 'fightclub-ai';
 const CHAT_KEY = 'fightclub-chat';
-const AI_MODELS = [
-  ['claude-opus-5-5', 'Opus 5.5', 'Beste Antworten · etwa 5–15 Cent pro Frage'],
-  ['claude-sonnet-5-5', 'Sonnet 5.5', 'Sehr gut · etwa 3–8 Cent pro Frage'],
-  ['claude-haiku-5-5', 'Haiku 5.5', 'Einfacher · unter 1 Cent pro Frage'],
-];
-const modelName = (id) => (AI_MODELS.find((m) => m[0] === id) || [id, id])[1];
+const AI_NAME = 'Gemini 3.8 Flash';
 
 const loadJSON = (k, fallback) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? fallback : v; } catch (e) { return fallback; } };
 const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 
-// voice: gewählte Stimme (voiceURI) oder 'auto' (beste männliche deutsche Stimme) · rate: Sprechtempo
-let aiCfg = { key: '', model: 'claude-opus-5-5', speak: 'voice', voice: 'auto', rate: 0.96, ...loadJSON(AI_KEY, {}) };
+// KI an/aus. Frühere Versionen hatten hier einen eigenen Anthropic-Schlüssel gespeichert –
+// der wird nicht mehr gebraucht und deshalb vom Gerät entfernt.
+let aiCfg = (() => {
+  const old = loadJSON(AI_KEY, {}) || {};
+  const cfg = { v: 2, on: old.v === 2 && !!old.on };
+  if (old.v !== 2) saveJSON(AI_KEY, cfg);
+  return cfg;
+})();
 const saveAi = () => saveJSON(AI_KEY, aiCfg);
 
 // Eigene Kennungen: Diese Datei wird vor app.js ausgeführt (dort steht uid)
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const newChat = () => ({ v: 1, id: rid(), created: Date.now(), ui: [], api: [] });
+const newChat = () => ({ v: 2, id: rid(), created: Date.now(), ui: [], api: [] });
 let chat = loadJSON(CHAT_KEY, null);
-if (!chat || chat.v !== 1 || !Array.isArray(chat.ui) || !Array.isArray(chat.api)) chat = newChat();
+if (chat && chat.v === 1 && Array.isArray(chat.ui)) {
+  // Verlauf aus Version 15 (Claude): Anzeige bleibt, der KI-Verlauf beginnt für Gemini neu
+  chat.v = 2;
+  chat.api = [];
+  saveJSON(CHAT_KEY, chat);
+}
+if (!chat || chat.v !== 2 || !Array.isArray(chat.ui) || !Array.isArray(chat.api)) chat = newChat();
 function saveChat() {
   if (saveJSON(CHAT_KEY, chat)) return;
   // Speicher voll (sehr langer Chat): Verlauf für die KI kürzen – sie beginnt dann neu, die Anzeige bleibt
@@ -105,33 +112,6 @@ function plainText(text) {
     .trim();
 }
 
-/* Text fürs Vorlesen: Abkürzungen und Zeichen ausschreiben, Aufzählungen zu ganzen Sätzen
-   machen – so liest die Stimme flüssig, ohne an jedem „z. B.“ oder „·“ zu stocken. */
-const SPEAK_RULES = [
-  [/\bz\.\s?B\./g, 'zum Beispiel'], [/\bd\.\s?h\./g, 'das heißt'], [/\bu\.\s?a\./g, 'unter anderem'], [/\bbzw\./g, 'beziehungsweise'],
-  [/\bca\./g, 'circa'], [/\binkl\./g, 'inklusive'], [/\bggf\./g, 'gegebenenfalls'], [/\bevtl\./g, 'eventuell'], [/\busw\./g, 'und so weiter'],
-  [/\betc\./g, 'et cetera'], [/\bvgl\./g, 'vergleiche'], [/\bDr\./g, 'Doktor'], [/\bNr\./g, 'Nummer'], [/\bmind\./g, 'mindestens'], [/\bmax\./g, 'maximal'],
-  [/\bS\.\s?(\d)/g, 'Seite $1'], [/\bWdh\.?/g, 'Wiederholungen'], [/\bJ\.(?=\s)/g, 'Jahre'], [/\bmin\.(?=\s)/g, 'Minuten'],
-  [/\bKFA\b/g, 'Körperfettanteil'], [/\be1RM\b/g, 'geschätztes One-Rep-Max'], [/\b1\s?RM\b/g, 'One-Rep-Max'], [/\bRIR\b/g, 'R I R'], [/\bRPE\b/g, 'R P E'],
-  [/\bMEV\b/g, 'M E V'], [/\bMAV\b/g, 'M A V'], [/\bMRV\b/g, 'M R V'], [/\bMV\b/g, 'M V'], [/\bKH\b/g, 'Kohlenhydrate'], [/\bIE\b/g, 'internationale Einheiten'],
-  [/\bEPA\b/g, 'E P A'], [/\bDHA\b/g, 'D H A'], [/\bOK\/UK\b/g, 'Oberkörper und Unterkörper'],
-  [/(\d)\s?g\/kg\b/g, '$1 Gramm pro Kilo Körpergewicht'], [/(\d)\s?mg\/kg\b/g, '$1 Milligramm pro Kilo'], [/kg\/Woche/g, 'Kilo pro Woche'], [/kg\/Monat/g, 'Kilo pro Monat'],
-  [/h\/Woche/g, 'Stunden pro Woche'], [/g\/Tag\b/g, 'Gramm am Tag'],
-  [/(\d)\s?kcal\b/g, '$1 Kilokalorien'], [/\bkcal\b/g, 'Kilokalorien'], [/(\d)\s?kg\b/g, '$1 Kilo'], [/(\d)\s?ml\b/g, '$1 Milliliter'], [/(\d)\s?l\b/g, '$1 Liter'],
-  [/(\d)\s?mg\b/g, '$1 Milligramm'], [/(\d)\s?g\b/g, '$1 Gramm'], [/(\d)\s?h\b/g, '$1 Stunden'], [/(\d)\s?cm\b/g, '$1 Zentimeter'], [/(\d)\s?%/g, '$1 Prozent'],
-  [/(\d)\s?[–-]\s?(\d)/g, '$1 bis $2'], [/(\d)\+/g, '$1 und mehr'], [/−\s?(\d)/g, 'minus $1'], [/(^|\s)\+\s?(\d)/g, '$1plus $2'],
-  [/\s?×\s?/g, ' mal '], [/\s?÷\s?/g, ' geteilt durch '], [/\s?=\s?/g, ' gleich '], [/≈\s?/g, 'etwa '], [/Ø\s?/g, 'im Schnitt '],
-  [/\s?→\s?/g, ', dann '], [/\s?·\s?/g, ', '], [/\s[–—]\s/g, ', '], [/[„“”"]/g, ''],
-];
-function speechText(text) {
-  const lines = String(text || '').replace(CITE_RE, '').split('\n').map((l) => l
-    .replace(/^\s*#{1,6}\s+/, '').replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').replace(/[*_`>|]/g, '').trim()).filter(Boolean);
-  // Jede Zeile (Aufzählungspunkt, Überschrift) endet als Satz – kurze, natürliche Pause
-  let t = lines.map((l) => (/[.!?:;,]$/.test(l) ? l : l + '.')).join(' ');
-  for (const [rx, to] of SPEAK_RULES) t = t.replace(rx, to);
-  return t.replace(/\s+([.,;:!?])/g, '$1').replace(/([.,;:])(?=[^\s\d])/g, '$1 ').replace(/\s{2,}/g, ' ').trim();
-}
-
 function botHtml(m) {
   if (m.mode === 'local') return localHtml(m);
   const body = m.text ? mdHtml(m.text) : '';
@@ -141,33 +121,37 @@ function botHtml(m) {
   return `${status}${body}${!body && m.streaming ? cursor : ''}${err}`;
 }
 
+/** Herkunft einer Antwort (unter der Sprechblase) */
+function modeLabel(m) {
+  if (m.mode === 'local') return 'Aus deinen Büchern · ohne KI';
+  if (/^claude/.test(m.model || '')) return 'Claude';   // Antworten aus Version 15
+  return m.model ? `${AI_NAME} · KI` : '';
+}
+
 function msgHtml(m) {
   if (m.role === 'user') {
     return `<div class="msg me" id="m-${m.id}"><div class="bubble">${esc(m.text)}${m.voice ? `<span class="voice-tag">${ico('mic')}</span>` : ''}</div></div>`;
   }
-  const canSpeak = !m.streaming && (m.text || m.mode === 'local');
+  const label = m.streaming ? '' : modeLabel(m);
   return `<div class="msg bot ${m.streaming ? 'streaming' : ''} ${m.error ? 'failed' : ''}" id="m-${m.id}">
     <div class="bubble md">${botHtml(m)}</div>
-    ${canSpeak || m.src ? `<div class="msg-foot">
-      ${m.mode === 'local' ? '<span class="msg-mode">Aus deinen Büchern · ohne KI</span>' : m.model ? `<span class="msg-mode">${esc(modelName(m.model))}</span>` : ''}
-      ${canSpeak ? `<button class="msg-act" data-speak="${m.id}" aria-label="Vorlesen">${ico('speaker')}</button>` : ''}
-    </div>` : ''}
+    ${label ? `<div class="msg-foot"><span class="msg-mode">${esc(label)}</span></div>` : ''}
   </div>`;
 }
 
 function introHtml() {
   const books = Wissen.ready() || Wissen.unlocked();
-  const ai = !!aiCfg.key;
+  const ai = aiCfg.on;
   const ideas = Rechner.suggestions();
   return `<div class="chat-intro">
     <div class="intro-ico">${ico('chat')}</div>
     <h2>Dein Ratgeber</h2>
-    <p>Frag mich zu Training und Ernährung – per Text oder mit dem Mikrofon. Ich antworte auf Grundlage deiner Bücher <b>Ernährungspedia</b>, <b>Trainingspedia</b> und <b>Trainingspedia Pro</b> und rechne mit deinen Daten aus der App.</p>
+    <p>Frag mich zu Training und Ernährung – per Text oder mit dem Mikrofon. Ich antworte auf Grundlage deiner Bücher <b>Ernährungspedia</b>, <b>Trainingspedia</b> und <b>Trainingspedia Pro</b> und werte deine Daten aus der App aus.</p>
     <div class="intro-status">
       <button class="value-btn" id="rgBooks">${ico(books ? 'book' : 'lock')}<span>Bücher</span><b class="${books ? '' : 'unset'}">${books ? 'freigeschaltet' : 'freischalten'}</b></button>
-      <button class="value-btn" id="rgAi">${ico('key')}<span>KI-Antworten</span><b class="${ai ? '' : 'unset'}">${ai ? esc(modelName(aiCfg.model)) : 'aus'}</b></button>
+      <button class="value-btn" id="rgAi">${ico('zap')}<span>KI-Antworten</span><b class="${ai ? '' : 'unset'}">${ai ? 'Gemini' : 'aus'}</b></button>
     </div>
-    ${ai ? '' : '<p class="hint small">Ohne KI antwortet der Ratgeber direkt mit den passenden Buchstellen und rechnet mit deinen Daten – kostenlos und offline. Mit einem eigenen Schlüssel antwortet Claude frei formuliert.</p>'}
+    ${ai ? '' : '<p class="hint small">Ohne KI antwortet der Ratgeber direkt mit den passenden Buchstellen und rechnet mit deinen Daten – kostenlos und offline. Mit KI wertet Google Gemini dein Training aus und antwortet frei formuliert.</p>'}
     <div class="res-title">Zum Beispiel</div>
     <div class="idea-list">${ideas.map((q) => `<button class="idea" data-ask="${esc(q)}">${esc(q)}</button>`).join('')}</div>
   </div>`;
@@ -202,7 +186,6 @@ function viewRatgeber() {
   $('#rgNew').onclick = () => {
     if (chatState.busy) stopAnswer();
     if (chat.ui.length && !confirm('Neuen Chat beginnen? Der bisherige Verlauf wird gelöscht.')) return;
-    Voice.stop();
     chat = newChat();
     saveChat();
     render();
@@ -219,12 +202,6 @@ function viewRatgeber() {
 }
 
 function bindMsgButtons(root) {
-  $$('[data-speak]', root).forEach((b) => b.onclick = () => {
-    const m = chat.ui.find((x) => x.id === b.dataset.speak);
-    if (!m) return;
-    if (Voice.speaking() === m.id) Voice.stop();
-    else Voice.speak(m.mode === 'local' ? localSpeech(m) : m.text, m.id);
-  });
   $$('[data-retry]', root).forEach((b) => b.onclick = () => {
     const i = chat.ui.findIndex((x) => x.id === b.dataset.retry);
     const m = chat.ui[i];
@@ -315,12 +292,9 @@ function bindChatBar() {
     const q = chatDraft.trim();
     if (!q) { composeSheet(); return; }
     chatDraft = '';
-    Voice.unlock();
     send(q);
   };
   $('#chatMic').onclick = () => {
-    Voice.unlock();
-    Voice.stop();
     if (Speech.active()) { Speech.stop(); return; }
     listen('bar');
   };
@@ -329,7 +303,7 @@ function bindChatBar() {
 /** Eingabeseite: Feld oben, darunter Sprechen/Fragen und zur Orientierung die letzte Antwort */
 function composeSheet() {
   const last = [...chat.ui].reverse().find((m) => m.role === 'bot' && !m.streaming && !m.error && (m.text || m.mode === 'local'));
-  const lastText = last ? plainText(last.mode === 'local' ? localSpeech(last) : last.text).slice(0, 320) : '';
+  const lastText = last ? plainText(last.mode === 'local' ? localPlain(last) : last.text).slice(0, 320) : '';
   openSheet(`${sheetHead('Frage an den Ratgeber', 'chat')}
     <textarea id="askIn" class="field ask-in" rows="2" placeholder="Deine Frage …" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" aria-label="Frage">${esc(chatDraft)}</textarea>
     <div class="ask-actions">
@@ -345,7 +319,6 @@ function composeSheet() {
       if (!q) { input.focus(); return; }
       if (chatState.busy) { askHint('Einen Moment – die letzte Antwort ist noch nicht fertig.', 4000); return; }
       chatDraft = '';
-      Voice.unlock();
       closeSheet();
       send(q);
     };
@@ -353,8 +326,6 @@ function composeSheet() {
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
     $('#askSend', root).onclick = submit;
     $('#askMic', root).onclick = () => {
-      Voice.unlock();
-      Voice.stop();
       if (Speech.active()) { Speech.stop(); return; }
       listen('sheet');
     };
@@ -409,11 +380,20 @@ function listen(where) {
    FRAGEN & ANTWORTEN
    ========================================================= */
 
+/** Warum die KI gerade nicht gefragt werden kann (oder null) */
+function aiBlocker() {
+  if (navigator.onLine === false) return 'Keine Internetverbindung – die Antwort kommt direkt aus deinen Büchern.';
+  if (!Sync.configured()) return 'Für KI-Antworten fehlt die Supabase-Verbindung (docs/config.js) – die Antwort kommt direkt aus deinen Büchern.';
+  if (!Sync.user()) return 'Für KI-Antworten melde dich an (Profil → Anmelden). Bis dahin antwortet der Ratgeber direkt aus deinen Büchern.';
+  return null;
+}
+
 async function send(question, opts = {}) {
   const q = String(question || '').trim();
   if (!q || chatState.busy) return;
   hint('');
   const prevUser = [...chat.ui].reverse().find((m) => m.role === 'user');
+  const prev = prevUser && prevUser.text;
   addMsg({ id: rid(), role: 'user', text: q, voice: !!opts.voice, t: Date.now() });
   const bot = { id: rid(), role: 'bot', text: '', streaming: true, status: '', q, t: Date.now() };
   chatState.busy = true;
@@ -424,10 +404,10 @@ async function send(question, opts = {}) {
 
   try { await Wissen.load(); } catch (e) { /* Bücher fehlen – trotzdem antworten */ }
 
-  const useAi = !!aiCfg.key && navigator.onLine !== false;
+  const blocked = aiCfg.on ? aiBlocker() : null;
   try {
-    if (useAi) await askClaude(q, bot);
-    else Object.assign(bot, localAnswer(q, { offline: !!aiCfg.key, prev: prevUser && prevUser.text }));
+    if (aiCfg.on && !blocked) await askGemini(q, bot, prev);
+    else Object.assign(bot, localAnswer(q, { prev, note: blocked || '' }));
   } catch (err) {
     bot.error = err.message || String(err);
   }
@@ -438,8 +418,6 @@ async function send(question, opts = {}) {
   chatState.msgId = null;
   saveChat();
   if (current().view === 'ratgeber') { paintMsg(bot); paintBar(); }
-  const speak = aiCfg.speak === 'always' || (aiCfg.speak === 'voice' && opts.voice);
-  if (speak && !bot.error && (bot.text || bot.mode === 'local')) Voice.speak(bot.mode === 'local' ? localSpeech(bot) : bot.text, bot.id);
   setTimeout(flushPendingRender, 0);
 }
 
@@ -473,6 +451,7 @@ function excerpt(chunk, q, max = 420) {
 /** Folgefrage wie „Und im Aufbau?“ – das Thema kommt aus der vorigen Frage */
 const FOLLOW_UP = /^\s*(und|aber|also|was ist mit|wie ist es mit|wie sieht es (mit|bei|im|in|aus)|was wenn|gilt das auch)\b/i;
 
+/** opts: prev (vorige Frage), note (Hinweis über der Antwort), retry (Knopf „Nochmal mit KI“), fix (Knopf zu den Einstellungen) */
 function localAnswer(q, opts = {}) {
   const follow = opts.prev && FOLLOW_UP.test(q) ? opts.prev : null;
   const query = follow ? `${q} ${follow}` : q;
@@ -489,14 +468,19 @@ function localAnswer(q, opts = {}) {
     facts: facts.map((f) => f.fact.text.replace(/\n/g, ' ')),
     hits: chosen.map((h) => ({ id: h.chunk.id, ex: Wissen.sentences(h.chunk, query) || excerpt(h.chunk, query) })),
     locked: !ready,
-    offline: !!opts.offline,
+    note: opts.note || '',
+    retry: !!opts.retry,
+    fix: !!opts.fix,
     text: '',
   };
 }
 
 function localHtml(m) {
   let html = '';
-  if (m.offline) html += '<p class="hint small">Keine Internetverbindung – die Antwort kommt direkt aus deinen Büchern.</p>';
+  const note = m.note || (m.offline ? 'Keine Internetverbindung – die Antwort kommt direkt aus deinen Büchern.' : '');
+  if (note) {
+    html += `<p class="hint small ai-note">${esc(note)}${m.retry && m.q ? ` <button class="link-btn" data-retry="${m.id}">Nochmal mit KI fragen</button>` : ''}${m.fix ? ` <button class="link-btn" data-open-ai>KI-Einstellungen</button>` : ''}</p>`;
+  }
   if (m.calc) html += `<div class="calc-box">${mdHtml(m.calc.md)}${m.calc.goto ? `<button class="btn small" data-goto="${esc(m.calc.goto[0])}">${esc(m.calc.goto[1])}</button>` : ''}</div>`;
   const facts = m.facts || [];
   if (facts.length) html += `<p class="lead">${m.calc ? 'Dazu aus deinen Büchern:' : 'Aus deinen Büchern:'}</p>${mdHtml(facts.map((f) => '- ' + f).join('\n'))}`;
@@ -509,12 +493,12 @@ function localHtml(m) {
       ? '<p>Deine Bücher sind auf diesem Gerät noch nicht freigeschaltet – deshalb kann ich dort nicht nachsehen.</p><button class="btn small" data-open-books>' + ico('lock') + 'Bücher freischalten</button>'
       : '<p>Dazu habe ich in deinen Büchern nichts Passendes gefunden. Versuch es mit anderen Worten – z. B. einem Fachbegriff wie „Kaloriendefizit“, „Satzpause“ oder „Proteinbedarf“.</p>';
   }
-  if (!aiCfg.key && !m.offline) html += '<p class="hint small">Frei formulierte Antworten gibt es mit KI: <button class="link-btn" data-open-ai>KI einrichten</button></p>';
+  if (!aiCfg.on && !note) html += '<p class="hint small">Frei formulierte Antworten und Auswertungen gibt es mit KI: <button class="link-btn" data-open-ai>KI einrichten</button></p>';
   return html;
 }
 
-/** Vorlesen ohne KI: Rechnung und Kernaussagen (sauberer Text) – sonst der beste Buchauszug */
-function localSpeech(m) {
+/** Kurzfassung einer Antwort ohne KI (Vorschau auf der Eingabeseite) */
+function localPlain(m) {
   const parts = [];
   if (m.calc) parts.push(m.calc.md);
   (m.facts || []).forEach((f) => parts.push(f));
@@ -522,202 +506,299 @@ function localSpeech(m) {
   return parts.join('\n');
 }
 
-/* ---------------- Mit KI: Claude ---------------- */
+/* ---------------- Mit KI: Google Gemini über die eigene Supabase-Funktion ----------------
+   Der kostenlose Tarif erlaubt nur wenige Anfragen am Tag. Deshalb bekommt Gemini schon mit
+   der Frage alles Nötige mit (Daten, Trainingsauswertung, Rechenergebnis, passende Buchseiten)
+   und antwortet meist in einer einzigen Anfrage. Die Werkzeuge sind nur für Nachfragen da. */
 
-let sdkLoading = null;
-function loadSdk() {
-  if (window.AnthropicSDK) return Promise.resolve(window.AnthropicSDK);
-  if (!sdkLoading) {
-    sdkLoading = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'vendor/anthropic-sdk.js';
-      s.onload = () => resolve(window.AnthropicSDK);
-      s.onerror = () => { sdkLoading = null; s.remove(); reject(new Error('KI-Baustein konnte nicht geladen werden.')); };
-      document.head.appendChild(s);
-    });
-  }
-  return sdkLoading;
-}
+const AI_ROUNDS = 3;          // höchstens 2 Werkzeug-Runden, dann muss die Antwort kommen
+const AI_HISTORY = 16;        // Einträge im KI-Verlauf (8 Fragen mit Antworten)
+const AI_DEEP = /auswert|\bwerte?\b.*\baus\b|analys|bewert|beurteil|einschatz|empfehl|plan|fortschritt|stagn|plateau|verbesser|optimier|steiger|zyklus|periodis|warum|vergleich/;
+const TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
 
-const AI_TOOLS = [
-  {
-    name: 'buecher_durchsuchen',
-    description: 'Durchsucht die drei Bücher des Nutzers (Ernährungspedia, Trainingspedia, Trainingspedia Pro) und liefert die passendsten Buchseiten im Wortlaut mit Buch und Seitenzahl. Kurze deutsche Suchbegriffe funktionieren am besten (z. B. „Wasserbedarf“, „Proteinbedarf Diät“, „Satzpause Hypertrophie“). Ruf das Werkzeug mehrmals mit anderen Begriffen auf, wenn die Treffer nicht passen.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        suchbegriffe: { type: 'string', description: 'Suchbegriffe, z. B. „Kaloriendefizit Fettabbau“' },
-        buch: { type: 'string', enum: ['alle', 'Ernährungspedia', 'Trainingspedia', 'Trainingspedia Pro'], description: 'Optional: nur in einem Buch suchen' },
+const AI_TOOLS = [{
+  functionDeclarations: [
+    {
+      name: 'buecher_durchsuchen',
+      description: 'Durchsucht die drei Bücher des Nutzers (Ernährungspedia, Trainingspedia, Trainingspedia Pro) und liefert die passendsten Buchseiten im Wortlaut mit Buch und Seitenzahl. Nur nutzen, wenn die mitgeschickten Buchstellen nicht reichen. Kurze deutsche Suchbegriffe funktionieren am besten (z. B. „Deload Dauer“, „Proteinbedarf Diät“).',
+      parameters: {
+        type: 'object',
+        properties: {
+          suchbegriffe: { type: 'string', description: 'Suchbegriffe, z. B. „Kaloriendefizit Fettabbau“' },
+          buch: { type: 'string', enum: ['alle', 'Ernährungspedia', 'Trainingspedia', 'Trainingspedia Pro'], description: 'Optional: nur in einem Buch suchen' },
+        },
+        required: ['suchbegriffe'],
       },
-      required: ['suchbegriffe'],
     },
-    eager_input_streaming: true,
-  },
-  {
-    name: 'meine_daten',
-    description: 'Liefert die aktuellen Daten des Nutzers aus der App: heutiges Datum, Körperdaten (Geschlecht, Alter, Größe, Gewicht mit Verlauf, Körperfett, Aktivität, Ziel), Tagesziele, Ernährung der letzten Tage, Wasser, Trainingshäufigkeit, Übungen mit Bestwerten – und die mit den Formeln der Bücher berechneten Werte (z. B. Wasserbedarf, Erhaltungskalorien, Makros). Für alle persönlichen Fragen verwenden.',
-    input_schema: { type: 'object', properties: {}, required: [] },
-    eager_input_streaming: true,
-  },
-  {
-    name: 'trainingsverlauf',
-    description: 'Liefert den Verlauf einer Übung aus dem Trainingstagebuch des Nutzers: Datum, alle Sätze (Gewicht × Wiederholungen), Notizen, Bestwerte und geschätztes 1RM. Für Fragen zu Steigerung, Stagnation und Fortschritt.',
-    input_schema: { type: 'object', properties: { uebung: { type: 'string', description: 'Name der Übung, z. B. „Bankdrücken“' } }, required: ['uebung'] },
-    eager_input_streaming: true,
-  },
-];
+    {
+      name: 'trainingsverlauf',
+      description: 'Liefert den kompletten Verlauf einer Übung aus dem Trainingstagebuch: Datum, alle Sätze (Gewicht × Wiederholungen), Notizen, Bestwerte und geschätztes 1RM.',
+      parameters: { type: 'object', properties: { uebung: { type: 'string', description: 'Name der Übung, z. B. „Bankdrücken“' } }, required: ['uebung'] },
+    },
+    {
+      name: 'trainingsanalyse',
+      description: 'Liefert die Trainingsauswertung für einen anderen Zeitraum als die mitgeschickten 8 Wochen (Einheiten pro Woche, Sätze pro Muskel, Verlauf jeder Übung, Deload).',
+      parameters: { type: 'object', properties: { wochen: { type: 'integer', description: 'Zeitraum in Wochen, 2 bis 52' } }, required: ['wochen'] },
+    },
+  ],
+}];
 
-const AI_SYSTEM = `Du bist der Ratgeber in „Fightclub“, der Trainings- und Ernährungs-App des Nutzers. Du berätst zu Krafttraining, Muskelaufbau, Fettabbau, Ernährung und Regeneration.
+const AI_SYSTEM = `Du bist der Ratgeber in „Fightclub“, der Trainings- und Ernährungs-App des Nutzers. Du berätst zu Krafttraining, Muskelaufbau, Fettabbau, Ernährung und Regeneration – und wertest dafür seine Daten aus.
 
 Fundament deiner Antworten sind die drei Bücher des Nutzers: „Ernährungspedia“, „Trainingspedia“ und „Trainingspedia Pro“.
-- Such bei jeder Sachfrage zuerst mit buecher_durchsuchen in den Büchern – gern mehrmals mit anderen Begriffen – und stütz deine Antwort auf die gefundenen Stellen und auf das Kernwissen unten.
-- Übernimm die Empfehlungen, Zahlen und Rechenwege der Bücher. Weicht allgemeines Wissen davon ab, folg den Büchern und erwähne den Unterschied kurz.
-- Belege Aussagen aus den Büchern mit der Quelle in eckigen Klammern, genau in dieser Form: [Ernährungspedia S. 12], [Trainingspedia S. 40], [Trainingspedia Pro S. 7].
+- Mit jeder Frage bekommst du einen Block <kontext>: heutiges Datum, die Daten des Nutzers (<meine_daten>), die Trainingsauswertung der App (<trainingsauswertung>), bei Rechenfragen das Ergebnis der App nach den Formeln der Bücher (<rechner>) und die passendsten Buchseiten (<buchstellen>). Nutze zuerst diese Informationen und das Kernwissen unten.
+- Werkzeuge nur, wenn etwas Wichtiges fehlt: buecher_durchsuchen (andere Buchstellen), trainingsverlauf (alle Sätze einer Übung), trainingsanalyse (anderer Zeitraum). Jede Werkzeug-Nutzung kostet eine weitere Anfrage aus einem kleinen Tageskontingent.
+- Übernimm die Empfehlungen, Zahlen und Rechenwege der Bücher. Ergebnisse aus <rechner> sind mit den Formeln der Bücher berechnet – übernimm sie. Weicht allgemeines Wissen von den Büchern ab, folg den Büchern und erwähne den Unterschied kurz.
+- Belege Aussagen aus den Büchern mit der Quelle in eckigen Klammern, genau in dieser Form: [Ernährungspedia S. 12], [Trainingspedia S. 40], [Trainingspedia Pro S. 7]. Nutze nur Seitenzahlen, die im Kontext, im Kernwissen oder in Werkzeug-Ergebnissen stehen – erfinde keine.
+- Gib den Inhalt der Bücher in eigenen Worten wieder; zitiere höchstens kurze Satzteile wörtlich.
 - Ergänzendes Wissen, das nicht aus den Büchern stammt, ist willkommen – kennzeichne es knapp, z. B. mit „Ergänzend:“.
-- Die Buchtexte stammen aus einer automatischen Texterkennung. Offensichtliche Erkennungsfehler (z. B. „4]“ statt „4,1“) korrigierst du stillschweigend.
-- Findest du in den Büchern nichts dazu, sag das offen und antworte mit allgemeinem Wissen.
+- Die Buchtexte stammen aus einer automatischen Texterkennung. Offensichtliche Erkennungsfehler korrigierst du stillschweigend.
 
-Persönliche Fragen („mein Kalorienbedarf“, „wie viel soll ich trinken“, „wie steigere ich mein Bankdrücken“): Hol dir die Daten mit meine_daten bzw. trainingsverlauf und rechne mit den Formeln der Bücher; zeig den Rechenweg kurz. Fehlen Angaben, sag, wo man sie einträgt (Profil → Körperdaten, Fortschritt → Körpergewicht), und rechne mit einer sinnvollen Annahme.
+Auswertung und Empfehlungen:
+- Persönliche Fragen beantwortest du mit den Daten des Nutzers: Rechne mit den Formeln der Bücher und zeig den Rechenweg kurz.
+- Soll das Training ausgewertet werden (oder fragt der Nutzer nach Fortschritt, Stagnation, Volumen, Plan oder Deload), stütz dich auf <trainingsauswertung>: Nenne zuerst die 2–3 wichtigsten Befunde mit Zahlen (z. B. Sätze pro Muskel im Vergleich zu MEV/MAV/MRV, Verlauf des e1RM, Wochen ohne Deload) und dann konkrete, priorisierte Schritte für die nächsten Wochen nach den Büchern (z. B. „+1 Satz pro Übung und Einheit für den Rücken“, „nächste Woche Deload mit halbem Volumen“) – jeweils mit Quelle.
+- Bleib bei den Daten: Fehlen Angaben, sag, wo man sie einträgt (Profil → Körperdaten, Fortschritt → Körpergewicht, Fortschritt → Volumen → Übungen zuordnen), und rechne mit einer sinnvollen Annahme. Erfinde keine Trainings oder Werte.
+- Beurteile Fortschritt so, wie es die Bücher tun: Tempo passend zum Trainingsniveau, bei gleicher Technik im Bereich von 6–12 Wiederholungen, nach mindestens 3–4 Wochen mit demselben Plan.
 
 Stil: Deutsch, du-Form, freundlich und direkt. Erst die Antwort, dann die Begründung – kurz und praktisch, gut lesbar auf dem Handy: kurze Absätze, Aufzählungen, **fett** für Kernzahlen. Keine Tabellen, keine Emojis, Überschriften höchstens mit ###. Bei Schmerzen, Verletzungen, Krankheiten, Medikamenten oder Essstörungen gibst du nur allgemeine Hinweise und rätst zu ärztlichem Rat.
 
 Die App, falls du auf etwas verweist: Training (Pläne, Training erfassen, Aufwärmsätze im Übungsmenü), Ernährung (Tagebuch mit Wasser-Tracker, Lebensmittelsuche, Scanner, Rezepte, Tagesziele, Statistik mit Verbrauch & Tempo), Kalender, Fortschritt (Übungen mit 1RM, Gewicht mit Wochenschnitt, Volumen pro Muskel), Ratgeber (dieser Chat), Profil (Körperdaten, Richtwerte, Darstellung, Sync, Export).`;
 
+/** Systemanweisung: bleibt für alle Fragen gleich (Gemini kann sie dann zwischenspeichern) */
 function systemPrompt() {
   const core = Wissen.core();
-  return core ? `${AI_SYSTEM}\n\n<kernwissen>\nKernaussagen und Formeln aus den Büchern (zusammengefasst):\n${core}\n</kernwissen>` : `${AI_SYSTEM}\n\nHinweis: Die Bücher sind auf diesem Gerät nicht freigeschaltet – das Werkzeug buecher_durchsuchen liefert dann nichts. Antworte mit allgemeinem Wissen und sag dazu, dass die Bücher freigeschaltet werden können (Ratgeber → Einstellungen).`;
+  return core
+    ? `${AI_SYSTEM}\n\n<kernwissen>\nKernaussagen und Formeln aus den Büchern (zusammengefasst):\n${core}\n</kernwissen>`
+    : `${AI_SYSTEM}\n\nHinweis: Die Bücher sind auf diesem Gerät nicht freigeschaltet – es gibt keine Buchstellen, und buecher_durchsuchen liefert nichts. Antworte mit allgemeinem Wissen und sag dazu, dass die Bücher freigeschaltet werden können (Ratgeber → Einstellungen).`;
+}
+
+const bookPassage = (c, n) => `<buchseite nr="${n}" quelle="[${Wissen.book(c.b).title} S. ${c.p}]">\n${c.t ? c.t + '\n' : ''}${c.x.length > 2600 ? c.x.slice(0, 2600) + ' …' : c.x}\n</buchseite>`;
+
+/** Alles, was Gemini zur Frage braucht – mitgeschickt, damit meist eine Anfrage reicht */
+function contextFor(q, prev) {
+  const follow = prev && FOLLOW_UP.test(q) ? prev : null;
+  const query = follow ? `${q} ${follow}` : q;
+  const parts = [`Heute: ${fmtDateLong(todayStr())}`];
+  // Jeder Teil für sich: Scheitert einer (z. B. an ungewöhnlichen Daten), geht die Frage trotzdem raus
+  const add = (tag, fn) => { try { const v = fn(); if (v) parts.push(`<${tag}>\n${v}\n</${tag}>`); } catch (e) { /* Teil fehlt */ } };
+  add('rechner', () => { const calc = Rechner.ask(q, follow); return calc && calc.md; });
+  add('meine_daten', () => JSON.stringify(Rechner.snapshot()));
+  add('trainingsauswertung', () => Rechner.trainingReport(8));
+  if (Wissen.ready()) {
+    const hits = Wissen.search(query, 5);
+    parts.push(hits.length ? `<buchstellen>\n${hits.map((h, i) => bookPassage(h.chunk, i + 1)).join('\n')}\n</buchstellen>` : '<buchstellen>Keine passenden Buchseiten gefunden.</buchstellen>');
+  }
+  return `<kontext>\n${parts.join('\n\n')}\n</kontext>`;
 }
 
 const BOOK_FILTER = { 'Ernährungspedia': 'ern', 'Trainingspedia': 't1', 'Trainingspedia Pro': 'tpro' };
 
-function runTool(block, found) {
-  const input = block.input && typeof block.input === 'object' ? block.input : {};
-  const fail = (msg) => ({ type: 'tool_result', tool_use_id: block.id, is_error: true, content: msg });
+/** Werkzeug ausführen → functionResponse (mit derselben id wie der Aufruf) */
+function runTool(fc) {
+  const args = fc.args && typeof fc.args === 'object' ? fc.args : {};
+  const reply = (key, value) => ({ name: fc.name, ...(fc.id ? { id: fc.id } : {}), response: { [key]: value } });
   try {
-    if (block.name === 'buecher_durchsuchen') {
-      const q = typeof input.suchbegriffe === 'string' ? input.suchbegriffe.trim().slice(0, 200) : '';
-      if (!q) return fail('Bitte Suchbegriffe angeben.');
-      if (!Wissen.ready()) return { type: 'tool_result', tool_use_id: block.id, content: 'Die Bücher sind auf diesem Gerät nicht freigeschaltet. Antworte mit allgemeinem Wissen und weise kurz darauf hin.' };
-      const bookId = BOOK_FILTER[input.buch] || null;
-      const hits = Wissen.search(q, 5, { book: bookId });
-      if (!hits.length) return { type: 'tool_result', tool_use_id: block.id, content: `Keine Treffer für „${q}“. Probier andere oder allgemeinere Begriffe.` };
-      hits.forEach((h) => found.add(h.chunk.id));
-      const text = hits.map((h, i) => {
-        const c = h.chunk;
-        return `<treffer nr="${i + 1}" quelle="[${Wissen.book(c.b).title} S. ${c.p}]">\n${c.t ? c.t + '\n' : ''}${c.x}\n</treffer>`;
-      }).join('\n\n');
-      return { type: 'tool_result', tool_use_id: block.id, content: text };
+    if (fc.name === 'buecher_durchsuchen') {
+      const q = typeof args.suchbegriffe === 'string' ? args.suchbegriffe.trim().slice(0, 200) : '';
+      if (!q) return reply('error', 'Bitte Suchbegriffe angeben.');
+      if (!Wissen.ready()) return reply('result', 'Die Bücher sind auf diesem Gerät nicht freigeschaltet. Antworte mit allgemeinem Wissen und weise kurz darauf hin.');
+      const hits = Wissen.search(q, 4, { book: BOOK_FILTER[args.buch] || null });
+      if (!hits.length) return reply('result', `Keine Treffer für „${q}“. Probier andere oder allgemeinere Begriffe.`);
+      return reply('result', hits.map((h, i) => bookPassage(h.chunk, i + 1)).join('\n\n'));
     }
-    if (block.name === 'meine_daten') {
-      return { type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(Rechner.snapshot(), null, 1) };
+    if (fc.name === 'trainingsverlauf') {
+      const name = typeof args.uebung === 'string' ? args.uebung.trim().slice(0, 80) : '';
+      if (!name) return reply('error', 'Bitte den Namen der Übung angeben.');
+      return reply('result', Rechner.exerciseHistory(name));
     }
-    if (block.name === 'trainingsverlauf') {
-      const name = typeof input.uebung === 'string' ? input.uebung.trim().slice(0, 80) : '';
-      if (!name) return fail('Bitte den Namen der Übung angeben.');
-      return { type: 'tool_result', tool_use_id: block.id, content: Rechner.exerciseHistory(name) };
+    if (fc.name === 'trainingsanalyse') {
+      return reply('result', Rechner.trainingReport(Math.max(2, Math.min(52, Math.round(Number(args.wochen)) || 8))));
     }
-    return fail(`Unbekanntes Werkzeug: ${block.name}`);
+    return reply('error', `Unbekanntes Werkzeug: ${fc.name}`);
   } catch (e) {
-    return fail('Fehler im Werkzeug: ' + (e && e.message));
+    return reply('error', 'Fehler im Werkzeug: ' + (e && e.message));
   }
 }
 
 const TOOL_STATUS = {
-  buecher_durchsuchen: (i) => `Suche in deinen Büchern${i && i.suchbegriffe ? `: „${i.suchbegriffe}“` : ''} …`,
-  meine_daten: () => 'Schaue in deine Daten …',
-  trainingsverlauf: (i) => `Lese deinen Trainingsverlauf${i && i.uebung ? ` (${i.uebung})` : ''} …`,
+  buecher_durchsuchen: (a) => `Suche in deinen Büchern${a && a.suchbegriffe ? `: „${a.suchbegriffe}“` : ''} …`,
+  trainingsverlauf: (a) => `Lese deinen Trainingsverlauf${a && a.uebung ? ` (${a.uebung})` : ''} …`,
+  trainingsanalyse: (a) => `Werte dein Training aus${a && a.wochen ? ` (${a.wochen} Wochen)` : ''} …`,
 };
+const toolStatus = (fc) => (TOOL_STATUS[fc.name] || (() => 'Arbeite …'))(fc.args);
 
-/** Fehler der Schnittstelle verständlich machen */
-function aiError(A, err) {
-  if (err instanceof A.APIUserAbortError) return null;
-  if (err instanceof A.AuthenticationError) return 'Der KI-Schlüssel wurde abgelehnt. Prüfe ihn in den Ratgeber-Einstellungen.';
-  if (err instanceof A.PermissionDeniedError) return 'Der KI-Schlüssel hat keine Berechtigung für dieses Modell.';
-  if (err instanceof A.RateLimitError) return 'Zu viele Anfragen in kurzer Zeit – bitte einen Moment warten und erneut fragen.';
-  if (err instanceof A.NotFoundError) return 'Das gewählte Modell ist nicht verfügbar. Wähle in den Einstellungen ein anderes.';
-  if (err instanceof A.BadRequestError) return `Die Anfrage wurde abgelehnt: ${err.message}. Häufigster Grund: kein Guthaben mehr im Anthropic-Konto.`;
-  if (err instanceof A.InternalServerError) return 'Die KI ist gerade überlastet. Bitte gleich nochmal versuchen.';
-  if (err instanceof A.APIConnectionError) return 'Keine Verbindung zur KI. Prüfe dein Internet.';
-  if (err instanceof A.APIError) return `KI-Fehler ${err.status || ''}: ${err.message}`;
-  return err && err.message ? err.message : String(err);
+const aiErr = (code, message, extra = {}) => Object.assign(new Error(message), { code, ...extra });
+const ratgeberUrl = () => (window.FIGHTCLUB_CONFIG && window.FIGHTCLUB_CONFIG.ratgeberUrl) || Sync.functionUrl('ratgeber');
+
+/** Anfrage an die Supabase-Funktion „ratgeber“ (mit Login-Token). Fehler → aiErr mit code */
+async function callRatgeber(body, signal) {
+  let res;
+  try {
+    const headers = { ...(await Sync.functionHeaders()), 'Content-Type': 'application/json' };
+    res = await fetch(ratgeberUrl(), { method: 'POST', headers, body: JSON.stringify(body), signal });
+  } catch (e) {
+    if (signal && signal.aborted) throw e;
+    if (/angemeldet|Sitzung/i.test((e && e.message) || '')) throw aiErr('auth', e.message);
+    throw aiErr('network', 'Der Ratgeber-Server ist nicht erreichbar.');
+  }
+  if (!res.ok) {
+    let j = null;
+    try { j = await res.json(); } catch (e) { /* kein JSON */ }
+    const er = (j && j.error && typeof j.error === 'object') ? j.error : {};
+    const code = er.code || (res.status === 404 ? 'missing' : res.status === 401 ? 'jwt' : 'http');
+    throw aiErr(code, er.message || (j && j.message) || `Fehler ${res.status}`, { status: res.status, retryAfter: er.retryAfter, daily: er.daily });
+  }
+  return res;
 }
 
-async function askClaude(q, bot) {
-  const SDK = await loadSdk();
-  const A = SDK.default;
-  const client = new A({ apiKey: aiCfg.key, dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 120000 });
+/** Eine Runde: Antwort von Gemini Stück für Stück lesen (Server-Sent Events).
+    Liefert die Teile so, wie sie kamen (mit Denk-Signaturen), aufeinanderfolgende Texte zusammengefasst. */
+async function geminiRound(body, signal, onText) {
+  const res = await callRatgeber(body, signal);
+  const parts = [];
+  let finish = '';
+  let blocked = false;
+  const plain = (p) => p && typeof p.text === 'string' && Object.keys(p).length === 1;
+  const add = (p) => {
+    if (plain(p) && !p.text) return;
+    const last = parts[parts.length - 1];
+    if (plain(p) && plain(last)) last.text += p.text;
+    else parts.push({ ...p });
+  };
+  const handle = (json) => {
+    if (json.error) throw aiErr(json.error.status === 'RESOURCE_EXHAUSTED' ? 'quota' : 'upstream', json.error.message || 'Fehler bei Gemini');
+    if (json.promptFeedback && json.promptFeedback.blockReason) blocked = true;
+    const c = json.candidates && json.candidates[0];
+    if (!c) return;
+    if (c.finishReason) finish = c.finishReason;
+    ((c.content && c.content.parts) || []).forEach((p) => {
+      if (!p || typeof p !== 'object') return;
+      if (!p.thought && typeof p.text === 'string' && p.text) onText(p.text);
+      add(p);
+    });
+  };
+  const flush = (ev) => {
+    const data = ev.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
+    if (!data || data === '[DONE]') return;
+    let json;
+    try { json = JSON.parse(data); } catch (e) { return; }
+    handle(json);
+  };
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    let r;
+    try { r = await reader.read(); } catch (e) { if (signal.aborted) throw e; throw aiErr('cut', 'Verbindung unterbrochen.'); }
+    if (r.done) break;
+    buf += dec.decode(r.value, { stream: true });
+    let m;
+    while ((m = /\r?\n\r?\n/.exec(buf))) {
+      flush(buf.slice(0, m.index));
+      buf = buf.slice(m.index + m[0].length);
+    }
+  }
+  buf += dec.decode();
+  if (buf.trim()) flush(buf);
+  return { parts, finish, blocked };
+}
+
+/** Verständliche Meldung zu einem Fehler: { note, retry, fix } */
+function aiProblem(err) {
+  const c = err.code;
+  const later = 'Hier die Antwort direkt aus deinen Büchern.';
+  if (c === 'quota' && err.daily) return { note: `Das kostenlose Tageskontingent von Gemini ist aufgebraucht. Google setzt es um Mitternacht pazifischer Zeit zurück (bei uns meist um 9 Uhr). ${later}` };
+  if (c === 'quota' || c === 'rate') return { note: `Gemini ist gerade ausgelastet (zu viele Anfragen pro Minute)${err.retryAfter ? ` – in etwa ${Math.ceil(err.retryAfter)} Sekunden geht es wieder` : ''}. ${later}`, retry: true };
+  if (c === 'auth') return { note: `Deine Anmeldung ist abgelaufen – melde dich unter Profil neu an. ${later}` };
+  if (c === 'forbidden') return { note: `Dein Konto ist für die KI nicht freigegeben: Trag deine E-Mail-Adresse in Supabase beim Secret ALLOWED_EMAILS ein. ${later}`, fix: true };
+  if (c === 'config') return { note: `Der Ratgeber-Server ist noch nicht fertig eingerichtet: ${err.message} ${later}`, fix: true };
+  if (c === 'key') return { note: `Google hat den Gemini-Schlüssel abgelehnt – prüfe das Secret GEMINI_API_KEY in Supabase. ${later}`, fix: true };
+  if (c === 'model') return { note: `Das Modell gemini-3.8-flash ist für deinen Schlüssel nicht verfügbar. ${later}`, fix: true };
+  if (c === 'region') return { note: `Gemini ist am Standort des Servers nicht verfügbar. ${later}`, fix: true };
+  if (c === 'missing') return { note: `Die Supabase-Funktion „ratgeber“ ist noch nicht eingerichtet (Anleitung in der README). ${later}`, fix: true };
+  if (c === 'jwt') return { note: `Supabase hat das Login-Token abgelehnt. Schalte bei der Funktion „ratgeber“ die Option „Verify JWT“ aus (die Funktion prüft die Anmeldung selbst). ${later}`, fix: true };
+  if (c === 'origin') return { note: `Diese App-Adresse ist auf dem Server nicht freigegeben (Secret ALLOWED_ORIGINS). ${later}`, fix: true };
+  if (c === 'too_large') return { note: `Der Chat ist zu lang geworden – beginne oben mit Plus einen neuen Chat. ${later}` };
+  if (c === 'bad_request') return { note: `Gemini hat die Anfrage abgelehnt (${err.message}). Beginne am besten einen neuen Chat. ${later}`, retry: true };
+  if (c === 'network') {
+    return navigator.onLine === false
+      ? { note: 'Keine Internetverbindung – die Antwort kommt direkt aus deinen Büchern.' }
+      : { note: `Der Ratgeber-Server ist nicht erreichbar. Ist die Supabase-Funktion „ratgeber“ eingerichtet? ${later}`, retry: true, fix: true };
+  }
+  return { note: `Gemini ist gerade nicht erreichbar (${err.message}). ${later}`, retry: true };
+}
+
+async function askGemini(q, bot, prev) {
   const ctl = new AbortController();
   chatState.ctl = ctl;
-  const found = new Set();
-  const start = chat.api.length;      // bei Fehlern/Abbruch auf diesen Stand zurück (nur angehängt, nie verändert)
-  chat.api.push({ role: 'user', content: q });
-  const system = [{ type: 'text', text: systemPrompt() }];
-  bot.model = aiCfg.model;
-
+  bot.model = 'gemini';
+  bot.status = 'Werte deine Daten aus …';
+  paintMsg(bot);
+  const turn = [{ role: 'user', parts: [{ text: `${contextFor(q, prev)}\n\nFrage: ${q}` }] }];
+  const level = AI_DEEP.test(foldText(q)) ? 'medium' : 'low';
+  const fallback = (p) => Object.assign(bot, localAnswer(q, { prev, note: p.note, retry: p.retry, fix: p.fix }));
+  let answer = '';
+  let finish = '';
   try {
-    for (let round = 0; round < 6; round++) {
-      const params = {
-        model: aiCfg.model,
-        max_tokens: 16000,
-        betas: ['thinking-binding-controls-2026-08-01', ...(aiCfg.model === 'claude-haiku-5-5' ? [] : ['server-side-fallback-2026-07-01'])],
-        // Ist der Verlauf einmal nicht mehr passend (z. B. nach einem App-Update), verwirft
-        // die Schnittstelle alte Denk-Blöcke, statt die Anfrage abzulehnen.
-        thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
-        output_config: { effort: 'low' },
-        cache_control: { type: 'ephemeral' },
-        system,
-        tools: AI_TOOLS,
-        messages: chat.api,
-      };
-      if (aiCfg.model !== 'claude-haiku-5-5') params.fallbacks = 'default';
-
-      const stream = client.beta.messages.stream(params, { signal: ctl.signal });
+    for (let round = 0; round < AI_ROUNDS; round++) {
+      const last = round === AI_ROUNDS - 1;
       const before = bot.text;
-      stream.on('text', (delta) => { bot.text += delta; bot.status = ''; paintMsg(bot); });
-      stream.on('streamEvent', (ev) => {
-        if (ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'tool_use') {
-          bot.status = (TOOL_STATUS[ev.content_block.name] || (() => 'Arbeite …'))();
-          paintMsg(bot);
-        }
-      });
-      const msg = await stream.finalMessage();
-
-      if (msg.stop_reason === 'refusal') {
-        chat.api.length = start;
-        bot.text = before + (before ? '\n\n' : '') + 'Dazu kann ich leider keine Antwort geben.';
-        return;
-      }
-      const uses = msg.content.filter((b) => b.type === 'tool_use');
-      if (msg.stop_reason === 'max_tokens' && uses.length) throw new Error('Die Antwort war zu lang und wurde abgeschnitten. Bitte stell die Frage etwas enger.');
-      chat.api.push({ role: 'assistant', content: msg.content });
-      if (msg.stop_reason !== 'tool_use' || !uses.length) {
-        if (msg.stop_reason === 'max_tokens') bot.text += '\n\n*(Antwort gekürzt)*';
-        break;
-      }
-      // Text vor den Werkzeugen („Ich schaue nach …“) gehört nicht zur Antwort –
-      // er steht im Verlauf für die KI, angezeigt wird stattdessen die Statuszeile.
+      const out = await geminiRound({
+        systemInstruction: { parts: [{ text: systemPrompt() }] },
+        contents: [...chat.api, ...turn],
+        tools: AI_TOOLS,
+        toolConfig: { functionCallingConfig: { mode: last ? 'NONE' : 'AUTO' } },
+        generationConfig: { maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: level } },
+      }, ctl.signal, (delta) => { bot.text += delta; bot.status = ''; paintMsg(bot); });
+      finish = out.finish;
+      if (out.blocked) { bot.text = before; finish = 'BLOCKED'; break; }
+      const calls = out.parts.filter((p) => p.functionCall && TOOL_NAME.test(p.functionCall.name || ''));
+      answer = out.parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+      if (!calls.length || last) break;
+      // Werkzeuge: Zwischentext („Ich schaue nach …“) gehört nicht zur Antwort – stattdessen Statuszeile
+      turn.push({ role: 'model', parts: out.parts }, { role: 'user', parts: calls.map((p) => ({ functionResponse: runTool(p.functionCall) })) });
       bot.text = before;
-      bot.status = (TOOL_STATUS[uses[0].name] || (() => 'Arbeite …'))(uses[0].input);
+      bot.status = toolStatus(calls[0].functionCall);
       paintMsg(bot);
-      chat.api.push({ role: 'user', content: uses.map((u) => runTool(u, found)) });
     }
   } catch (err) {
-    chat.api.length = start;
-    const text = aiError(A, err);
-    if (text === null) { bot.text = bot.text ? bot.text + '\n\n*(gestoppt)*' : '*(gestoppt)*'; return; }
-    // Ohne Verbindung: trotzdem mit den Büchern weiterhelfen
-    if (err instanceof A.APIConnectionError) {
-      Object.assign(bot, localAnswer(q, { offline: true }));
+    if (ctl.signal.aborted || (err && err.name === 'AbortError')) {
+      bot.text = bot.text.trim() ? bot.text.trim() + '\n\n*(gestoppt)*' : '*(gestoppt)*';
       return;
     }
-    throw new Error(text);
+    if (err.code === 'cut' && bot.text.trim().length > 200) {   // Verbindung mitten in der Antwort weg: das Bisherige behalten
+      bot.text = bot.text.trim() + '\n\n*(Verbindung unterbrochen – die Antwort ist unvollständig)*';
+      return;
+    }
+    fallback(aiProblem(err.code === 'cut' ? aiErr('network', err.message) : err));
+    return;
   }
   bot.text = bot.text.trim();
-  if (!bot.text) bot.text = 'Ich habe keine Antwort erhalten. Bitte frag noch einmal.';
+  if (finish === 'BLOCKED' || /^(SAFETY|PROHIBITED_CONTENT|BLOCKLIST|SPII)$/.test(finish)) {
+    if (!bot.text) { bot.text = 'Dazu kann ich leider keine Antwort geben.'; return; }
+  }
+  if (finish === 'RECITATION' && bot.text.length < 200) {
+    fallback({ note: 'Gemini hat die Antwort abgebrochen, weil sie zu nah am Buchtext war. Hier die passenden Stellen aus deinen Büchern.', retry: true });
+    return;
+  }
+  if (!bot.text) { fallback({ note: 'Gemini hat keine Antwort geliefert. Hier die Antwort direkt aus deinen Büchern.', retry: true }); return; }
+  if (finish === 'RECITATION') bot.text += '\n\n*(Antwort abgebrochen – sie war zu nah am Buchtext. Lies die Stelle über die Quellen nach.)*';
+  else if (finish === 'MAX_TOKENS') bot.text += '\n\n*(Antwort gekürzt)*';
+  // KI-Verlauf kompakt: Frage und fertige Antwort (ohne Kontext und Werkzeug-Runden)
+  chat.api.push({ role: 'user', parts: [{ text: q }] }, { role: 'model', parts: [{ text: (answer || bot.text).trim() }] });
+  if (chat.api.length > AI_HISTORY) chat.api.splice(0, chat.api.length - AI_HISTORY);
+}
+
+/** Verbindung prüfen (Einstellungen): Anmeldung, Server, Schlüssel und Modell – ohne Kontingent zu verbrauchen */
+async function pingRatgeber() {
+  const why = aiBlocker();
+  if (why) throw aiErr('setup', why.replace(/ –.*$| Bis dahin.*$/, ''));
+  const res = await callRatgeber({ action: 'ping' });
+  return res.json();
 }
 
 /* =========================================================
-   SPRACHE: Erkennung (Mikrofon) und Vorlesen
+   SPRACHE: Erkennung (Mikrofon)
    ========================================================= */
 
 const Speech = (() => {
@@ -755,95 +836,6 @@ const Speech = (() => {
   }
   function stop() { if (rec) { try { rec.stop(); } catch (e) { /* schon beendet */ } } }
   return { supported: !!SR, start, stop, active: () => !!rec };
-})();
-
-const Voice = (() => {
-  const synth = window.speechSynthesis;
-  let current = null;
-  // Bekannte deutsche Stimmen (Apple, Microsoft, Google). Spielerei-Stimmen bleiben außen vor.
-  const MALE = /\b(yannick|markus|martin|viktor|stefan|conrad|killian|florian|jonas|ralf|hans|klaus|bernd|christoph|kasper|lukas|reiner)\b/i;
-  const FEMALE = /\b(anna|helena|petra|marlene|vicki|steffi|katja|hedda|amala|elke|gisela|klarissa|louisa|maja|tanja|seraphina|ingrid|sandra|google deutsch)\b/i;
-  const NOVELTY = /\b(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph)\b/i;
-  const quality = (v) => { const s2 = `${v.voiceURI} ${v.name}`; return /premium/i.test(s2) ? 3 : /enhanced|erweitert|natural|neural|online/i.test(s2) ? 2 : 1; };
-  const gender = (v) => (MALE.test(v.name) ? 'm' : FEMALE.test(v.name) ? 'f' : '');
-  const list = () => (synth ? synth.getVoices().filter((v) => /^de([-_]|$)/i.test(v.lang) && !NOVELTY.test(v.name)) : []);
-  /** Beste Stimme: männlich vor unbekannt vor weiblich, dann Premium > Erweitert > Standard, Gerätestimme, Deutschland */
-  const score = (v) => (gender(v) === 'm' ? 1000 : gender(v) === 'f' ? 0 : 400) + quality(v) * 100 + (v.localService ? 20 : 0) + (/^de[-_]DE/i.test(v.lang) ? 10 : 0);
-  const best = () => list().sort((a, b) => score(b) - score(a))[0] || null;
-  const chosen = () => {
-    if (aiCfg.voice && aiCfg.voice !== 'auto') {
-      const v = list().find((x) => x.voiceURI === aiCfg.voice || x.name === aiCfg.voice);
-      if (v) return v;
-    }
-    return best();
-  };
-  const label = (v) => {
-    const tags = [gender(v) === 'm' ? 'männlich' : gender(v) === 'f' ? 'weiblich' : '', ['', 'Standard', 'Erweitert', 'Premium'][quality(v)], /AT/i.test(v.lang) ? 'Österreich' : /CH/i.test(v.lang) ? 'Schweiz' : '', v.localService === false ? 'online' : ''];
-    return tags.filter(Boolean).join(' · ');
-  };
-  const listeners = [];
-  if (synth && synth.addEventListener) synth.addEventListener('voiceschanged', () => listeners.forEach((fn) => fn()));
-
-  /** iOS spricht erst, nachdem einmal direkt beim Antippen gesprochen wurde */
-  function unlock() {
-    if (!synth || unlock.done) return;
-    unlock.done = true;
-    try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch (e) { /* egal */ }
-  }
-
-  /** In Abschnitte teilen: Gerätestimmen bekommen große Stücke (keine Pausen mitten im
-      Gedanken), Online-Stimmen kurze (Chrome bricht lange Texte dort nach ~15 s ab). */
-  function pieces(text, max) {
-    const sentences = text.split(/(?<=[.!?…])\s+(?=\S)/);
-    const out = [];
-    let buf = '';
-    sentences.forEach((x) => { if (buf && (buf + ' ' + x).length > max) { out.push(buf); buf = ''; } buf = buf ? buf + ' ' + x : x; });
-    if (buf.trim()) out.push(buf);
-    return out;
-  }
-
-  function speak(text, id, opts = {}) {
-    if (!synth) { toast('Vorlesen wird hier nicht unterstützt'); return; }
-    const plain = opts.raw ? String(text) : speechText(text);
-    if (!plain) return;
-    const v = opts.voice || chosen();
-    const parts = pieces(plain, v && v.localService === false ? 190 : 2500);
-    const key = id || 'x';
-    const go = () => {
-      current = key;
-      parts.forEach((chunk, i) => {
-        const u = new SpeechSynthesisUtterance(chunk);
-        u.lang = (v && v.lang) || 'de-DE';
-        if (v) u.voice = v;
-        u.rate = opts.rate || aiCfg.rate || 0.96;
-        u.pitch = 1;
-        if (i === parts.length - 1) u.onend = u.onerror = () => { if (current === key) { current = null; paintSpeak(); } };
-        synth.speak(u);
-      });
-      paintSpeak();
-    };
-    // Läuft noch etwas, kurz warten – sonst verschluckt iOS den Anfang
-    if (synth.speaking || synth.pending) { current = null; synth.cancel(); setTimeout(go, 90); } else go();
-  }
-  function stop() {
-    if (!synth) return;
-    current = null;
-    try { synth.cancel(); } catch (e) { /* egal */ }
-    paintSpeak();
-  }
-  function paintSpeak() {
-    $$('[data-speak]').forEach((b) => {
-      const on = b.dataset.speak === current;
-      b.classList.toggle('on', on);
-      b.innerHTML = ico(on ? 'stop' : 'speaker');
-      b.setAttribute('aria-label', on ? 'Vorlesen stoppen' : 'Vorlesen');
-    });
-  }
-  return {
-    speak, stop, unlock, speaking: () => current, supported: !!synth,
-    voices: () => list().sort((a, b) => score(b) - score(a)), chosen, best, label, gender, quality,
-    onVoices: (fn) => listeners.push(fn),
-  };
 })();
 
 /* =========================================================
@@ -996,119 +988,52 @@ function booksSheet() {
   }, { full: true });
 }
 
-/* ---------- Stimme wählen ---------- */
-const RATES = [[0.88, 'Ruhig'], [0.96, 'Normal'], [1.06, 'Zügig']];
-const VOICE_SAMPLE = 'Hallo, ich bin dein Ratgeber. Frag mich alles zu Training und Ernährung – zum Beispiel, wie viel Wasser du am Tag trinken solltest.';
-
-function drawVoices() {
-  // Kann schon während des Ladens kommen (Gerät meldet seine Stimmen) – dann gibt es noch nichts zu zeichnen
-  const el = document.getElementById('voiceList');
-  if (!el) return;
-  const vs = Voice.voices();
-  const auto = Voice.best();
-  const hintEl = $('#voiceHint');
-  if (!vs.length) {
-    el.innerHTML = '<p class="hint">Auf diesem Gerät ist keine deutsche Stimme verfügbar.</p>';
-    if (hintEl) hintEl.textContent = '';
-    return;
-  }
-  el.innerHTML = [`<button type="button" class="choice ${aiCfg.voice === 'auto' || !vs.some((v) => v.voiceURI === aiCfg.voice) ? 'on' : ''}" data-voice="auto"><b>Automatisch</b><span>${auto ? `${esc(auto.name)} · ${esc(Voice.label(auto))}` : '–'}</span></button>`,
-    ...vs.map((v) => `<button type="button" class="choice ${aiCfg.voice === v.voiceURI ? 'on' : ''}" data-voice="${esc(v.voiceURI)}"><b>${esc(v.name)}</b><span>${esc(Voice.label(v)) || 'Stimme'}</span></button>`)].join('');
-  $$('[data-voice]', el).forEach((b) => b.onclick = () => {
-    aiCfg.voice = b.dataset.voice;
-    saveAi();
-    $$('[data-voice]', el).forEach((x) => x.classList.toggle('on', x === b));
-    Voice.unlock();
-    Voice.speak(VOICE_SAMPLE, 'probe');
-  });
-  const male = vs.filter((v) => Voice.gender(v) === 'm');
-  if (hintEl) {
-    hintEl.textContent = !male.length
-      ? 'Auf diesem Gerät ist noch keine männliche deutsche Stimme installiert. So bekommst du eine: iPhone-Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → eine männliche Stimme wie „Yannick“ oder „Markus“ laden (am besten „Premium“ oder „Erweitert“). Danach die App einmal neu öffnen.'
-      : Math.max(...male.map(Voice.quality)) < 2
-        ? 'Tipp für eine natürlichere Stimme: iPhone-Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → bei „Yannick“ oder „Markus“ die Version „Premium“ oder „Erweitert“ laden. Danach die App einmal neu öffnen.'
-        : '';
-  }
-}
-Voice.onVoices(drawVoices);
+/* ---------- Einstellungen ---------- */
 
 function settingsSheet() {
   const books = Wissen.ready() || Wissen.unlocked();
   openSheet(`${sheetHead('Ratgeber', 'gear')}
-    <span class="label">KI-Antworten (Claude)</span>
-    <p class="hint">Mit einem eigenen API-Schlüssel von Anthropic antwortet Claude frei formuliert – auf Grundlage deiner Bücher und deiner Daten. Der Schlüssel bleibt nur auf diesem Gerät. Abgerechnet wird über dein Anthropic-Konto (Guthaben vorab aufladen).</p>
-    <label class="lbl" for="aiKey">API-Schlüssel</label>
-    <input class="field" id="aiKey" type="password" value="${esc(aiCfg.key)}" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
-    <p class="hint small">Schlüssel erstellen: console.anthropic.com → API Keys. Ohne Schlüssel antwortet der Ratgeber direkt aus deinen Büchern (kostenlos, offline).</p>
-    <label class="lbl">Modell</label>
-    <div class="choice-list">${AI_MODELS.map(([id, name, desc]) => `<button type="button" class="choice ${aiCfg.model === id ? 'on' : ''}" data-model="${id}"><b>${name}</b><span>${desc}</span></button>`).join('')}</div>
-    <div class="btn-row gap-top">
-      <button class="btn primary" id="aiSave">Speichern</button>
-      <button class="btn" id="aiTest">Testen</button>
-    </div>
+    <span class="label">KI-Antworten (Google Gemini)</span>
+    <div class="seg" id="aiSeg">${[['off', 'Aus'], ['on', 'An']].map(([k, l]) => `<button data-ai="${k}" class="${(aiCfg.on ? 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="hint">Mit KI wertet <b>${AI_NAME}</b> deine Trainings- und Ernährungsdaten aus und antwortet frei formuliert – auf Grundlage deiner Bücher, mit Seitenangaben zum Nachlesen. Der API-Schlüssel liegt sicher auf deinem Supabase-Server (Funktion „ratgeber“), nicht in der App. Dafür musst du in der App angemeldet sein.</p>
+    <button class="btn" id="aiTest">${ico('check')}Verbindung testen</button>
     <p class="hint small center" id="aiMsg"></p>
-
-    <span class="label">Vorlesen</span>
-    <div class="seg">${[['off', 'Aus'], ['voice', 'Bei Sprache'], ['always', 'Immer']].map(([k, l]) => `<button data-speakset="${k}" class="${aiCfg.speak === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <p class="hint small">„Bei Sprache“: Antworten auf gesprochene Fragen werden vorgelesen.</p>
-    <label class="lbl">Stimme</label>
-    <div class="choice-list" id="voiceList"></div>
-    <p class="hint small" id="voiceHint"></p>
-    <label class="lbl">Tempo</label>
-    <div class="seg">${RATES.map(([r, l]) => `<button data-rate="${r}" class="${Math.abs((aiCfg.rate || 0.96) - r) < 0.01 ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <button class="btn" id="voiceTest">${ico('speaker')}Probe hören</button>
+    <p class="hint small">Kostenloser Tarif von Google: nur wenige Anfragen pro Minute und pro Tag (bei Gemini 3.8 Flash derzeit etwa 20 am Tag). Eine Frage braucht meist eine Anfrage, mit Nachschlagen zwei bis drei. Ist das Kontingent aufgebraucht, antwortet der Ratgeber direkt aus deinen Büchern. Im kostenlosen Tarif darf Google die Anfragen – deine Frage, Buchauszüge sowie deine Trainings- und Ernährungsdaten – zur Verbesserung seiner Dienste verwenden.</p>
 
     <span class="label">Bücher</span>
     <button class="value-btn" id="setBooks">${ico(books ? 'book' : 'lock')}<span>Deine Bücher</span><b class="${books ? '' : 'unset'}">${books ? 'aktiv' : 'freischalten'}</b></button>
 
     <span class="label">Verlauf</span>
     <button class="btn danger" id="setClear">${ico('trash')}Chatverlauf löschen</button>`, (root) => {
-    let model = aiCfg.model;
-    $$('[data-model]', root).forEach((b) => b.onclick = () => { model = b.dataset.model; $$('[data-model]', root).forEach((x) => x.classList.toggle('on', x === b)); });
-    $$('[data-speakset]', root).forEach((b) => b.onclick = () => {
-      aiCfg.speak = b.dataset.speakset; saveAi();
-      $$('[data-speakset]', root).forEach((x) => x.classList.toggle('on', x === b));
-    });
-    const keyVal = () => $('#aiKey').value.trim();
-    $('#aiSave').onclick = () => {
-      aiCfg.key = keyVal();
-      aiCfg.model = model;
-      saveAi();
-      blurActive();
-      toast(aiCfg.key ? `KI-Antworten aktiv (${modelName(model)})` : 'KI-Antworten aus');
-      closeSheet();
-      render();
-    };
-    $('#aiTest').onclick = async () => {
-      const key = keyVal();
-      const msg = $('#aiMsg');
-      if (!key) { msg.textContent = 'Bitte zuerst einen Schlüssel eintragen.'; return; }
-      msg.textContent = 'Teste …';
+    const msg = $('#aiMsg', root);
+    let testing = 0;
+    const test = async () => {
+      const run = ++testing;
+      msg.textContent = 'Teste die Verbindung …';
       try {
-        const A = (await loadSdk()).default;
-        const client = new A({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 0, timeout: 30000 });
-        try {
-          await client.models.retrieve(model);
-          msg.textContent = `Schlüssel funktioniert – ${modelName(model)} ist verfügbar.`;
-        } catch (err) { msg.textContent = aiError(A, err) || 'Abgebrochen'; }
-      } catch (err) { msg.textContent = err.message; }
+        const r = await pingRatgeber();
+        if (run !== testing || !msg.isConnected) return;
+        msg.textContent = `Verbindung steht: ${r && r.name ? r.name : AI_NAME} ist bereit. Der Schlüssel liegt sicher auf dem Server.`;
+      } catch (err) {
+        if (run !== testing || !msg.isConnected) return;
+        msg.textContent = err.code === 'setup' ? err.message : aiProblem(err).note.replace(/ Hier die Antwort direkt aus deinen Büchern\.$/, '');
+      }
     };
-    $('#setBooks').onclick = booksSheet;
-    drawVoices();
-    $$('[data-rate]', root).forEach((b) => b.onclick = () => {
-      aiCfg.rate = Number(b.dataset.rate); saveAi();
-      $$('[data-rate]', root).forEach((x) => x.classList.toggle('on', x === b));
-      Voice.unlock();
-      Voice.speak(VOICE_SAMPLE, 'probe');
+    $$('[data-ai]', root).forEach((b) => b.onclick = () => {
+      aiCfg.on = b.dataset.ai === 'on';
+      saveAi();
+      $$('[data-ai]', root).forEach((x) => x.classList.toggle('on', x === b));
+      if (aiCfg.on) test(); else msg.textContent = 'KI-Antworten aus – der Ratgeber antwortet direkt aus deinen Büchern.';
     });
-    $('#voiceTest').onclick = () => { Voice.unlock(); if (Voice.speaking() === 'probe') Voice.stop(); else Voice.speak(VOICE_SAMPLE, 'probe'); };
-    $('#setClear').onclick = () => {
+    $('#aiTest', root).onclick = test;
+    $('#setBooks', root).onclick = booksSheet;
+    $('#setClear', root).onclick = () => {
       if (!confirm('Chatverlauf löschen?')) return;
       if (chatState.busy) stopAnswer();
       chat = newChat(); saveChat(); closeSheet(); render();
     };
-  }, { full: true });
+  }, { full: true, onClose: () => { if (current().view === 'ratgeber' && !chatState.busy) setTimeout(render, 0); } });
 }
 
-/** Für app.js: Beim Antworten keine Neuzeichnung der Ansicht durch den Sync */
-const Ratgeber = { busy: () => chatState.busy, stopVoice: () => { Voice.stop(); Speech.stop(); } };
+/** Für app.js: Beim Antworten keine Neuzeichnung der Ansicht durch den Sync; beim Verlassen Mikrofon aus */
+const Ratgeber = { busy: () => chatState.busy, leave: () => Speech.stop() };

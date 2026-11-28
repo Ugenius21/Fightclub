@@ -879,12 +879,9 @@ body.chat-mode .topbar { border-bottom-color: var(--accent); }
 .msg-status { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); margin-bottom: 6px; }
 .msg-status::before { content: ''; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 .msg-error { margin-top: 6px; color: var(--red); font-size: 14.5px; }
-.msg-foot { display: flex; align-items: center; gap: 4px; margin-top: 2px; padding-left: 4px; min-height: 40px; }
+.md .ai-note { padding: 7px 10px; margin-bottom: 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--ink-2); }
+.msg-foot { display: flex; align-items: center; gap: 4px; margin-top: 5px; padding-left: 4px; }
 .msg-mode { font-size: 11.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
-.msg-act { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.msg-act .ico { width: 19px; height: 19px; }
-.msg-act.on { color: var(--accent); background: var(--accent-soft); }
-.msg-act.pressed { background: var(--press); }
 .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .typing-dots { display: inline-flex; gap: 5px; padding: 6px 2px; }
 .typing-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); animation: dot 1.2s infinite ease-in-out both; }

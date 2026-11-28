@@ -238,8 +238,19 @@ const Sync = (() => {
     return out;
   }
 
+  /* ---------- Eigene Server-Funktionen (Supabase Edge Functions) ---------- */
+
+  /** Adresse einer Edge Function dieses Projekts, z. B. „ratgeber“ */
+  const functionUrl = (name) => (configured() ? `${baseUrl}/functions/v1/${name}` : '');
+
+  /** Header für eine Edge Function: öffentlicher Projekt-Schlüssel + Login-Token (bei Bedarf erneuert) */
+  async function functionHeaders() {
+    const token = await accessToken();
+    return { apikey: apiKey, Authorization: 'Bearer ' + token };
+  }
+
   return {
-    configured, user, state, diagnose,
+    configured, user, state, diagnose, functionUrl, functionHeaders,
     attach(h) { hooks = h; },
     onChange(fn) { listeners.push(fn); },
     signIn, signUp, signOut, recover, setPassword, handleRedirect, syncNow, schedule,
